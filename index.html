@@ -19,7 +19,7 @@
 {"@context":"https://schema.org","@type":"SoftwareApplication","name":"png2svg","applicationCategory":"MultimediaApplication","operatingSystem":"Web browser, Windows, macOS, Linux","browserRequirements":"Requires JavaScript","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"description":"Convert PNG, JPG and WebP images to clean SVG vectors locally in the browser. Zero dependencies; CLI also available.","softwareVersion":"2.0.0","license":"https://opensource.org/licenses/MIT","url":"https://happinessad.github.io/png2svg/"}
 </script>
 <!-- Bump ?v= whenever styles.css/main.js change: GitHub Pages caches assets -->
-<link rel="stylesheet" href="src/app/styles.css?v=5">
+<link rel="stylesheet" href="src/app/styles.css?v=6">
 </head>
 <body>
   <!-- Landing: start by giving us an image. Nothing else to learn. -->
@@ -183,6 +183,9 @@
         <div class="zbar">
           <button class="btn btn-sm" id="btnUndo" title="Undo (Ctrl+Z)" disabled>↩</button>
           <button class="btn btn-sm" id="btnRedo" title="Redo (Ctrl+Shift+Z)" disabled>↪</button>
+          <button class="btn btn-sm" id="btnDelete" title="Delete selected shape (Del)" disabled>🗑</button>
+          <button class="btn btn-sm" id="btnDuplicate" title="Duplicate selected shape (Ctrl+D)" disabled>⧉</button>
+          <input type="color" id="editColor" value="#38bdf8" title="Recolor selected shape">
           <button class="btn btn-sm" id="btnEdit" aria-pressed="false" title="Move shapes by dragging them">✥ Edit shapes</button>
           <button class="btn btn-sm" id="btnZoomOut" title="Zoom out">−</button>
           <span class="zread" id="zoomReadout">fit</span>
@@ -219,6 +222,6 @@
       </details>
     </aside>
   </div>
-<script type="module" src="src/app/main.js?v=5"></script>
+<script type="module" src="src/app/main.js?v=6"></script>
 </body>
 </html>

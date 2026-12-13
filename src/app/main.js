@@ -30,6 +30,7 @@ const els = {
   btnPng: $('btnPng'), btnFlatten: $('btnFlatten'), btnBW: $('btnBW'),
   btnCutBg: $('btnCutBg'), btnRestoreColors: $('btnRestoreColors'),
   btnUndo: $('btnUndo'), btnRedo: $('btnRedo'),
+  btnDelete: $('btnDelete'), btnDuplicate: $('btnDuplicate'), editColor: $('editColor'),
   landError: $('landError'), traceOverlay: $('traceOverlay'),
 };
 
@@ -39,7 +40,7 @@ const state = {
   view: 'result', zoom: 1, panX: 0, panY: 0,
   preset: 'balanced', comparePos: 50,
   editMode: false, editSel: -1, editPaths: [], editDrag: null, editBlobUrl: null,
-  hist: [], future: [],
+  hist: [], future: [], lastNudge: null, nudgeActive: false,
 };
 
 function log(msg, cls = '') {
@@ -188,6 +189,7 @@ function drawEditOverlay() {
     ctx.strokeStyle = i === state.editSel ? 'rgba(250,204,21,0.95)' : 'rgba(56,189,248,0.28)';
     ctx.stroke(pth);
   });
+  updateUndoButtons();
 }
 
 function framePoint(e) {
@@ -225,6 +227,8 @@ function refreshResultFromShapes(label) {
   const m = computeMetrics(res.workRgba, rendered, res.width, res.height);
   res.stats.psnr = m.psnr;
   res.stats.close20 = m.close20;
+  res.stats.shapeCount = res.shapes.length;
+  res.stats.segmentCount = res.shapes.reduce((a, s) => a + (s.contours ? s.contours.reduce((x, c) => x + c.length, 0) : 0), 0);
   if (state.blobUrl) URL.revokeObjectURL(state.blobUrl);
   state.blobUrl = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml' }));
   els.resultImg.src = state.blobUrl;
@@ -238,36 +242,106 @@ function refreshResultFromShapes(label) {
 function updateUndoButtons() {
   els.btnUndo.disabled = !state.hist.length;
   els.btnRedo.disabled = !state.future.length;
+  const hasSel = state.editSel >= 0 && !!state.result;
+  els.btnDelete.disabled = !hasSel;
+  els.btnDuplicate.disabled = !hasSel;
+}
+
+function pushOp(op) {
+  state.hist.push(op);
+  if (state.hist.length > 50) state.hist.shift();
+  state.future = [];
+  state.lastNudge = null;
+  updateUndoButtons();
+}
+
+function applyOp(op, forward) {
+  const shapes = state.result.shapes;
+  if (op.kind === 'set') {
+    shapes[op.idx] = cloneShape(forward ? op.after : op.before);
+  } else if (op.kind === 'remove') {
+    if (forward) shapes.splice(op.idx, 1);
+    else shapes.splice(op.idx, 0, cloneShape(op.shape));
+  } else if (op.kind === 'insert') {
+    if (forward) shapes.splice(op.idx, 0, cloneShape(op.shape));
+    else shapes.splice(op.idx, 1);
+  }
 }
 
 function finalizeEdit(d) {
-  // Record the pre-drag shape for undo (single-shape history entries
-  // keep snapshots cheap even on posterize-sized shape lists).
-  state.hist.push({ idx: d.idx, shape: cloneShape(d.orig), label: `Move shape #${d.idx + 1}` });
-  if (state.hist.length > 50) state.hist.shift();
-  state.future = [];
-  updateUndoButtons();
+  // Per-shape history entries keep snapshots cheap even on
+  // posterize-sized shape lists.
+  pushOp({ kind: 'set', idx: d.idx, before: cloneShape(d.orig), after: cloneShape(state.result.shapes[d.idx]), label: `Move shape #${d.idx + 1}` });
   refreshResultFromShapes(`Moved shape #${d.idx + 1} by (${Math.round(d.dx)}, ${Math.round(d.dy)}) px`);
 }
 
 function undoShape() {
-  const h = state.hist.pop();
-  if (!h || !state.result) return;
-  state.future.push({ idx: h.idx, shape: cloneShape(state.result.shapes[h.idx]), label: h.label });
-  state.result.shapes[h.idx] = cloneShape(h.shape);
-  state.editSel = h.idx;
+  const op = state.hist.pop();
+  if (!op || !state.result) return;
+  applyOp(op, false);
+  state.future.push(op);
+  state.editSel = op.kind === 'insert' ? -1 : op.idx;
   updateUndoButtons();
-  refreshResultFromShapes(`Undo: ${h.label}`);
+  refreshResultFromShapes(`Undo: ${op.label}`);
 }
 
 function redoShape() {
-  const f = state.future.pop();
-  if (!f || !state.result) return;
-  state.hist.push({ idx: f.idx, shape: cloneShape(state.result.shapes[f.idx]), label: f.label });
-  state.result.shapes[f.idx] = cloneShape(f.shape);
-  state.editSel = f.idx;
+  const op = state.future.pop();
+  if (!op || !state.result) return;
+  applyOp(op, true);
+  state.hist.push(op);
+  state.editSel = op.kind === 'remove' ? -1 : op.idx;
   updateUndoButtons();
-  refreshResultFromShapes(`Redo: ${f.label}`);
+  refreshResultFromShapes(`Redo: ${op.label}`);
+}
+
+function deleteSelected() {
+  const idx = state.editSel;
+  if (idx < 0 || !state.result) return;
+  pushOp({ kind: 'remove', idx, shape: cloneShape(state.result.shapes[idx]), label: `Delete shape #${idx + 1}` });
+  state.result.shapes.splice(idx, 1);
+  state.editSel = -1;
+  refreshResultFromShapes(`Deleted shape #${idx + 1}`);
+}
+
+function duplicateSelected() {
+  const idx = state.editSel;
+  if (idx < 0 || !state.result) return;
+  const copy = cloneShape(state.result.shapes[idx]);
+  offsetShapeInPlace(copy, 12, 12);
+  pushOp({ kind: 'insert', idx: idx + 1, shape: cloneShape(copy), label: `Duplicate shape #${idx + 1}` });
+  state.result.shapes.splice(idx + 1, 0, copy);
+  state.editSel = idx + 1;
+  refreshResultFromShapes(`Duplicated shape #${idx + 1}`);
+}
+
+function recolorSelected(color, label, beforeShape) {
+  const idx = state.editSel;
+  if (idx < 0 || !state.result) return;
+  const before = beforeShape || cloneShape(state.result.shapes[idx]);
+  state.result.shapes[idx].fill = { kind: 'solid', color: color.slice() };
+  pushOp({ kind: 'set', idx, before, after: cloneShape(state.result.shapes[idx]), label });
+  refreshResultFromShapes(label);
+}
+
+function nudgeSelected(dx, dy) {
+  const idx = state.editSel;
+  if (idx < 0 || !state.result) return;
+  const shape = state.result.shapes[idx];
+  const now = performance.now();
+  const ln = state.lastNudge;
+  if (!ln || ln.idx !== idx || now - ln.time > 900) {
+    state.lastNudge = { idx, time: now, op: { kind: 'set', idx, before: cloneShape(shape), after: null, label: `Nudge shape #${idx + 1}` } };
+    state.hist.push(state.lastNudge.op);
+    if (state.hist.length > 50) state.hist.shift();
+    state.future = [];
+  }
+  state.lastNudge.time = now;
+  state.nudgeActive = true;
+  offsetShapeInPlace(shape, dx, dy);
+  state.lastNudge.op.after = cloneShape(shape);
+  updateUndoButtons();
+  scheduleEditRefresh();
 }
 
 // --- Views / zoom / compare -------------------------------------------------
@@ -404,10 +478,23 @@ els.btnRedo.onclick = redoShape;
 window.addEventListener('keydown', (e) => {
   const tag = e.target?.tagName;
   if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || e.target?.isContentEditable) return;
+  if (state.editMode && state.editSel >= 0 && !(e.ctrlKey || e.metaKey)) {
+    if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); deleteSelected(); return; }
+    const step = e.shiftKey ? 10 : 1;
+    const d = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] }[e.key];
+    if (d) { e.preventDefault(); nudgeSelected(d[0], d[1]); return; }
+  }
   if (!(e.ctrlKey || e.metaKey)) return;
   const k = e.key.toLowerCase();
-  if (k === 'z' && !e.shiftKey) { e.preventDefault(); undoShape(); }
+  if (k === 'd') { e.preventDefault(); duplicateSelected(); }
+  else if (k === 'z' && !e.shiftKey) { e.preventDefault(); undoShape(); }
   else if ((k === 'z' && e.shiftKey) || k === 'y') { e.preventDefault(); redoShape(); }
+});
+window.addEventListener('keyup', (e) => {
+  if (e.key.startsWith('Arrow') && state.nudgeActive) {
+    state.nudgeActive = false;
+    refreshResultFromShapes(null);
+  }
 });
 els.btnEdit.onclick = () => {
   state.editMode = !state.editMode;
@@ -415,6 +502,9 @@ els.btnEdit.onclick = () => {
   els.btnEdit.classList.toggle('active', state.editMode);
   if (state.view !== 'result') setView('result');
   els.editCanvas.hidden = !state.editMode;
+  els.stage.classList.toggle('editing', state.editMode);
+  document.body.classList.toggle('editing', state.editMode);
+  updateUndoButtons();
   if (state.editMode && state.result) buildEditPaths();
   drawEditOverlay();
   log(state.editMode ? 'Shape edit on: click a shape and drag to move it.' : 'Shape edit off.', 'ac');
@@ -643,6 +733,35 @@ els.btnPng.onclick = async () => {
     setTimeout(() => URL.revokeObjectURL(a.href), 4000);
   }, 'image/png');
 };
+
+// --- Shape edit actions -------------------------------------------------------
+els.btnDelete.onclick = deleteSelected;
+els.btnDuplicate.onclick = duplicateSelected;
+els.swatches.addEventListener('click', (e) => {
+  const sp = e.target.closest('span');
+  if (!sp || !state.editMode || state.editSel < 0) return;
+  const m = /^#([0-9a-f]{6})$/i.exec(sp.title || '');
+  if (!m) return;
+  const n = parseInt(m[1], 16);
+  recolorSelected([(n >> 16) & 255, (n >> 8) & 255, n & 255], `Recolor shape #${state.editSel + 1} ${sp.title}`);
+});
+let colorBefore = null;
+els.editColor.addEventListener('focus', () => {
+  colorBefore = state.editSel >= 0 && state.result ? cloneShape(state.result.shapes[state.editSel]) : null;
+});
+els.editColor.addEventListener('input', () => {
+  if (state.editSel < 0 || !state.result) return;
+  const n = parseInt(els.editColor.value.slice(1), 16);
+  state.result.shapes[state.editSel].fill = { kind: 'solid', color: [(n >> 16) & 255, (n >> 8) & 255, n & 255] };
+  scheduleEditRefresh();
+});
+els.editColor.addEventListener('change', () => {
+  if (state.editSel < 0 || !state.result || !colorBefore) return;
+  const idx = state.editSel;
+  pushOp({ kind: 'set', idx, before: colorBefore, after: cloneShape(state.result.shapes[idx]), label: `Recolor shape #${idx + 1}` });
+  colorBefore = null;
+  refreshResultFromShapes(`Recolored shape #${idx + 1} ${els.editColor.value}`);
+});
 
 // --- Controls ---------------------------------------------------------------
 els.presetGrid.addEventListener('click', (e) => {
