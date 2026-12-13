@@ -54,7 +54,7 @@ function parseArgs(argv) {
   return { positional, opts };
 }
 
-const HELP = `Usage: png2svg <input.png|input.ppm> <output.svg> [options]
+const HELP = `Usage: png2svg <input.png|input.ppm|-> [output.svg|-] [options]   ('-' = stdin/stdout)
 
 Options:
   --preset <name>        balanced | compact | fidelity | exact (default balanced)
@@ -87,21 +87,30 @@ Options:
 
 function main() {
   const { positional, opts } = parseArgs(process.argv.slice(2));
-  if (opts.help || positional.length < 2) {
+  if (opts.help || positional.length < 1) {
     process.stdout.write(HELP);
     process.exit(opts.help ? 0 : 1);
   }
   const [input, output] = positional;
-  const buf = readFileSync(input);
-  const { width, height, rgba } = decodeImage(buf, basename(input));
+  const toStdout = !output || output === '-';
+  const buf = input === '-' ? readFileSync(0) : readFileSync(input);
+  const { width, height, rgba } = decodeImage(buf, input === '-' ? 'stdin' : basename(input));
+  if (input !== '-') opts.title = basename(input);
   const result = traceImage(rgba, width, height, opts);
+  const s = result.stats;
+  if (toStdout) {
+    process.stdout.write(result.svg + '\n');
+    if (opts.json) {
+      process.stderr.write(JSON.stringify({ input, output: 'stdout', ...result.stats }, null, 2) + '\n');
+    }
+    return;
+  }
   const dir = dirname(output);
   if (dir && dir !== '.') mkdirSync(dir, { recursive: true });
   writeFileSync(output, result.svg);
   if (opts.json) {
     process.stdout.write(JSON.stringify({ input, output, ...result.stats }, null, 2) + '\n');
   } else {
-    const s = result.stats;
     process.stdout.write(
       `${basename(input)} (${width}x${height}) -> ${basename(output)}\n` +
       `  mode=${s.mode} palette=${s.paletteSize} regions=${s.regionCount} paths=${s.shapeCount} segments=${s.segmentCount}\n` +

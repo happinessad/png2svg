@@ -838,7 +838,7 @@ export function traceImage(rgbaIn, W, H, opts = {}) {
   for (const epsScale of variants) {
     const shapes = buildShapes(epsScale);
     const svg = buildSvg(shapes, workW, workH, {
-      width: origW, height: origH, decimals: cfg.decimals,
+      width: origW, height: origH, decimals: cfg.decimals, title: opts.title,
     });
     const rendered = renderShapes(shapes, workW, workH);
     const metrics = computeMetrics(workOrig, rendered, workW, workH);
@@ -862,7 +862,7 @@ export function traceImage(rgbaIn, W, H, opts = {}) {
       cfg: { ...cfg, flatMode: mode === 'flat' },
     });
     const svg2 = buildSvg(opt.shapes, workW, workH, {
-      width: origW, height: origH, decimals: cfg.decimals,
+      width: origW, height: origH, decimals: cfg.decimals, title: opts.title,
     });
     const metrics2 = computeMetrics(workOrig, opt.rendered, workW, workH);
     const lossOld = best.metrics.sse + cfg.penaltyPerByte * best.svg.length;

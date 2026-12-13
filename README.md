@@ -53,8 +53,7 @@ error map, wireframe. Edit-shapes mode drags individual shapes with
 live similarity/size updates.
 
 <p align="center">
-  <img src="docs/images/ui-landing.png" alt="Landing page: drop zone and samples" width="760"><br>
-  <img src="docs/images/ui-advanced.png" alt="Workspace with advanced settings expanded" width="760">
+  <img src="docs/images/demo.gif" alt="Web UI walkthrough: landing page, traced result, wireframe view, shape editing" width="860">
 </p>
 
 ## CLI

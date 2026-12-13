@@ -161,7 +161,8 @@ export function buildSvg(shapes, W, H, opts = {}) {
     const holes = sh.contours.length > 1;
     body.push(`<path d="${d}" fill="${paint}"${holes ? ' fill-rule="evenodd"' : ''}${op}/>`);
   }
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" width="${outW}" height="${outH}">${defs.length ? `<defs>${defs.join('')}</defs>` : ''}${body.join('')}</svg>`;
+  const title = opts.title ? `<title>${String(opts.title).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')}</title>` : '';
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" width="${outW}" height="${outH}">${title}${defs.length ? `<defs>${defs.join('')}</defs>` : ''}${body.join('')}</svg>`;
 }
 
 /** Minimal path parser (M/L/H/V/C/Z, absolute + relative) for validation/tests. */

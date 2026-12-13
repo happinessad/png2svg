@@ -30,7 +30,7 @@ const els = {
   btnPng: $('btnPng'), btnSvgz: $('btnSvgz'), pngSize: $('pngSize'),
   btnFlatten: $('btnFlatten'), btnBW: $('btnBW'),
   btnCutBg: $('btnCutBg'), btnRestoreColors: $('btnRestoreColors'),
-  btnUndo: $('btnUndo'), btnRedo: $('btnRedo'), filmstrip: $('filmstrip'), btnZip: $('btnZip'),
+  btnUndo: $('btnUndo'), btnRedo: $('btnRedo'), filmstrip: $('filmstrip'), btnZip: $('btnZip'), btnCancelQueue: $('btnCancelQueue'),
   btnFlipH: $('btnFlipH'), btnFlipV: $('btnFlipV'), btnRotate: $('btnRotate'), btnForward: $('btnForward'), btnBackward: $('btnBackward'),
   btnDelete: $('btnDelete'), btnDuplicate: $('btnDuplicate'), editColor: $('editColor'),
   landError: $('landError'), traceOverlay: $('traceOverlay'), traceHint: $('traceHint'),
@@ -75,6 +75,7 @@ function currentPreset() {
 function readOptions() {
   const preset = currentPreset();
   const opts = { preset };
+  if (state.name) opts.title = state.name;
   opts.simplifyEps = parseFloat(els.optSimplify.value);
   if (!els.optColorsAuto.checked) opts.maxColors = parseInt(els.optColors.value, 10);
   if (!els.optMinAreaAuto.checked) opts.minArea = parseInt(els.optMinArea.value, 10);
@@ -218,7 +219,7 @@ function scheduleEditRefresh() {
     editRaf = 0;
     const res = state.result;
     if (!res) return;
-    const svg = buildSvg(res.shapes, res.width, res.height, { width: state.w, height: state.h, decimals: res.stats.decimals ?? 1 });
+    const svg = buildSvg(res.shapes, res.width, res.height, { width: state.w, height: state.h, decimals: res.stats.decimals ?? 1, title: state.name });
     if (state.editBlobUrl) URL.revokeObjectURL(state.editBlobUrl);
     state.editBlobUrl = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml' }));
     els.resultImg.src = state.editBlobUrl;
@@ -229,7 +230,7 @@ function scheduleEditRefresh() {
 function refreshResultFromShapes(label) {
   const res = state.result;
   if (!res) return;
-  const svg = buildSvg(res.shapes, res.width, res.height, { width: state.w, height: state.h, decimals: res.stats.decimals ?? 1 });
+  const svg = buildSvg(res.shapes, res.width, res.height, { width: state.w, height: state.h, decimals: res.stats.decimals ?? 1, title: state.name });
   res.svg = svg;
   res.stats.svgBytes = svg.length;
   const rendered = renderShapes(res.shapes, res.width, res.height);
@@ -941,6 +942,7 @@ function removeItem(id) {
 function renderFilmstrip() {
   const done = state.items.filter(i => i.status === 'done').length;
   els.btnZip.hidden = done < 2;
+  els.btnCancelQueue.hidden = !state.items.some(i => i.status === 'queued' || i.status === 'tracing');
   if (!state.items.length) {
     els.filmstrip.hidden = true;
     els.filmstrip.innerHTML = '';
@@ -1039,7 +1041,7 @@ async function processQueue() {
     if (runId !== state.queueRunId) return;
     const item = state.items.find(i => i.id === state.activeId && i.status === 'queued')
       || state.items.find(i => i.status === 'queued');
-    if (!item) return;
+    if (!item) { renderFilmstrip(); return; }
     const isActive = item.id === state.activeId;
     item.status = 'tracing';
     renderFilmstrip();
@@ -1180,6 +1182,15 @@ els.btnZip.onclick = async () => {
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 4000);
   log(`Saved batch ZIP (${fmtBytes(blob.size)})`, 'ok');
+};
+els.btnCancelQueue.onclick = () => {
+  state.queueRunId++;
+  resetWorker();
+  for (const it of state.items) if (it.status === 'tracing') it.status = 'queued';
+  els.traceOverlay.hidden = true;
+  els.btnConvert.disabled = false;
+  log('Queue stopped.', 'wn');
+  renderFilmstrip();
 };
 
 async function convert() {
