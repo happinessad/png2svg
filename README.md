@@ -7,7 +7,7 @@ Zero dependencies — pure ES modules for Node ≥ 18 and modern browsers.
 **▶ [Live web version](https://happinessad.github.io/png2svg/)** — no install, runs 100% locally in your browser.
 
 <p align="center">
-  <img src="docs/images/hero-gtavi.gif" alt="GTA VI key art: original raster wiped to the fidelity-preset vector trace" width="860">
+  <img src="docs/images/hero-ironman.gif" alt="Iron Man poster: original raster, then its wireframe outlines, then the filled fidelity-preset vector trace" width="640">
 </p>
 
 ## Examples
