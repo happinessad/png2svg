@@ -19,7 +19,10 @@
 {"@context":"https://schema.org","@type":"SoftwareApplication","name":"png2svg","applicationCategory":"MultimediaApplication","operatingSystem":"Web browser, Windows, macOS, Linux","browserRequirements":"Requires JavaScript","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"description":"Convert PNG, JPG and WebP images to clean SVG vectors locally in the browser. Zero dependencies; CLI also available.","softwareVersion":"2.0.0","license":"https://opensource.org/licenses/MIT","url":"https://happinessad.github.io/png2svg/"}
 </script>
 <!-- Bump ?v= whenever styles.css/main.js change: GitHub Pages caches assets -->
-<link rel="stylesheet" href="src/app/styles.css?v=6">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#0e131e">
+<link rel="apple-touch-icon" href="docs/images/icon-192.png">
+<link rel="stylesheet" href="src/app/styles.css?v=7">
 </head>
 <body>
   <!-- Landing: start by giving us an image. Nothing else to learn. -->
@@ -39,7 +42,7 @@
       <label class="drop land-drop" id="dropzone" for="fileInput" tabindex="0">
         <span class="land-drop-title">Drag &amp; drop an image here</span>
         <span class="hint land-hint">or tap to browse — PNG, JPG, WebP</span>
-        <input type="file" id="fileInput" class="sr-input" accept="image/*" style="position:absolute;width:1px;height:1px;opacity:0;overflow:hidden">
+        <input type="file" id="fileInput" class="sr-input" accept="image/*" multiple style="position:absolute;width:1px;height:1px;opacity:0;overflow:hidden">
       </label>
       <div id="landError" class="land-error" hidden></div>
       <div class="land-samples">
@@ -67,8 +70,17 @@
       <div class="row">
         <span class="pill-info hdr-info"><span>Image</span><span class="val" id="imgInfo">—</span></span>
         <button class="btn" id="btnNew">New image</button>
+        <button class="btn" id="btnZip" hidden>Download all (.zip)</button>
         <button class="btn" id="btnCopy" disabled>Copy SVG</button>
+        <select id="pngSize" title="PNG export width">
+          <option value="0" selected>PNG orig</option>
+          <option value="512">PNG 512w</option>
+          <option value="1024">PNG 1024w</option>
+          <option value="2048">PNG 2048w</option>
+          <option value="4096">PNG 4096w</option>
+        </select>
         <button class="btn" id="btnPng" disabled>PNG</button>
+        <button class="btn" id="btnSvgz" disabled>SVGZ</button>
         <button class="btn btn-ok" id="btnDownload" disabled>Download .svg</button>
       </div>
     </header>
@@ -194,6 +206,11 @@
           <button class="btn btn-sm" id="btnRedo" title="Redo (Ctrl+Shift+Z)" disabled>↪</button>
           <button class="btn btn-sm" id="btnDelete" title="Delete selected shape (Del)" disabled>🗑</button>
           <button class="btn btn-sm" id="btnDuplicate" title="Duplicate selected shape (Ctrl+D)" disabled>⧉</button>
+          <button class="btn btn-sm" id="btnFlipH" title="Flip horizontally (Alt+H)" disabled>⇋</button>
+          <button class="btn btn-sm" id="btnFlipV" title="Flip vertically (Alt+V)" disabled>⇵</button>
+          <button class="btn btn-sm" id="btnRotate" title="Rotate 90° clockwise (Alt+R)" disabled>⟳</button>
+          <button class="btn btn-sm" id="btnForward" title="Bring forward" disabled>⤒</button>
+          <button class="btn btn-sm" id="btnBackward" title="Send backward" disabled>⤓</button>
           <input type="color" id="editColor" value="#38bdf8" title="Recolor selected shape">
           <button class="btn btn-sm" id="btnEdit" aria-pressed="false" title="Move shapes by dragging them">✥ Edit shapes</button>
           <button class="btn btn-sm" id="btnZoomOut" title="Zoom out">−</button>
@@ -204,6 +221,7 @@
         </div>
       </div>
       <input type="range" id="compareSlider" min="0" max="100" value="50" hidden>
+      <div class="filmstrip" id="filmstrip" hidden></div>
       <div class="sbar">
         <span class="pill"><span class="dot" id="statusDot"></span><span id="statusLabel">Ready</span></span>
         <span class="mono" id="timerLabel">—</span>
@@ -219,7 +237,7 @@
           <div class="scard"><div class="slbl">Paths / segments</div><div class="sval" id="statShapes">—</div><div class="ssub" id="statSegs">—</div></div>
           <div class="scard"><div class="slbl">Colors / regions</div><div class="sval" id="statColors">—</div><div class="ssub" id="statRegions">—</div></div>
         </div>
-        <div class="swatches" id="swatches"></div>
+        <div class="swatches" id="swatches" title="Edit mode: click to recolor the selected shape — or all shapes of this color (to the color-picker color) when nothing is selected"></div>
       </section>
       <details class="sec" id="logBoxWrap">
         <summary>Engine log</summary>
@@ -231,6 +249,6 @@
       </details>
     </aside>
   </div>
-<script type="module" src="src/app/main.js?v=9"></script>
+<script type="module" src="src/app/main.js?v=10"></script>
 </body>
 </html>

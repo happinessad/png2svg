@@ -27,9 +27,11 @@ const els = {
   swatches: $('swatches'), logBox: $('logBox'), svgCode: $('svgCode'),
   landing: $('landing'), workspace: $('workspace'), btnNew: $('btnNew'),
   wireCanvas: $('wireCanvas'), editCanvas: $('editCanvas'), btnEdit: $('btnEdit'),
-  btnPng: $('btnPng'), btnFlatten: $('btnFlatten'), btnBW: $('btnBW'),
+  btnPng: $('btnPng'), btnSvgz: $('btnSvgz'), pngSize: $('pngSize'),
+  btnFlatten: $('btnFlatten'), btnBW: $('btnBW'),
   btnCutBg: $('btnCutBg'), btnRestoreColors: $('btnRestoreColors'),
-  btnUndo: $('btnUndo'), btnRedo: $('btnRedo'),
+  btnUndo: $('btnUndo'), btnRedo: $('btnRedo'), filmstrip: $('filmstrip'), btnZip: $('btnZip'),
+  btnFlipH: $('btnFlipH'), btnFlipV: $('btnFlipV'), btnRotate: $('btnRotate'), btnForward: $('btnForward'), btnBackward: $('btnBackward'),
   btnDelete: $('btnDelete'), btnDuplicate: $('btnDuplicate'), editColor: $('editColor'),
   landError: $('landError'), traceOverlay: $('traceOverlay'), traceHint: $('traceHint'),
 };
@@ -40,7 +42,8 @@ const state = {
   view: 'result', zoom: 1, panX: 0, panY: 0,
   preset: 'balanced', comparePos: 50,
   editMode: false, editSel: -1, editPaths: [], editDrag: null, editBlobUrl: null,
-  hist: [], future: [], lastNudge: null, nudgeActive: false, editSelSet: new Set(),
+  hist: [], future: [], lastNudge: null, nudgeActive: false,
+  items: [], activeId: null, queueRunId: 0, editSelSet: new Set(),
   worker: null, workerBusy: false, workerReject: null,
 };
 
@@ -91,7 +94,7 @@ function readOptions() {
 }
 
 // --- Image loading ----------------------------------------------------------
-function loadCanvas(canvas, name) {
+function extractRgba(canvas) {
   const maxSide = 2400;
   let w = canvas.width, h = canvas.height;
   let src = canvas;
@@ -102,10 +105,14 @@ function loadCanvas(canvas, name) {
     small.getContext('2d').drawImage(canvas, 0, 0, small.width, small.height);
     src = small; w = small.width; h = small.height;
   }
-  const ctx = src.getContext('2d', { willReadFrequently: true });
-  const data = ctx.getImageData(0, 0, w, h).data;
-  state.rgba = new Uint8ClampedArray(data);
-  state.rgbaOrig = new Uint8ClampedArray(data);
+  const data = src.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, w, h).data;
+  return { rgba: new Uint8ClampedArray(data), w, h };
+}
+
+function loadCanvas(canvas, name) {
+  const { rgba, w, h } = extractRgba(canvas);
+  state.rgba = rgba;
+  state.rgbaOrig = new Uint8ClampedArray(rgba);
   state.transformed = false;
   els.btnRestoreColors.hidden = true;
   state.w = w; state.h = h; state.name = name;
@@ -248,6 +255,12 @@ function updateUndoButtons() {
   const hasSel = (state.editSelSet.size > 0 || state.editSel >= 0) && !!state.result;
   els.btnDelete.disabled = !hasSel;
   els.btnDuplicate.disabled = !hasSel;
+  els.btnFlipH.disabled = !hasSel;
+  els.btnFlipV.disabled = !hasSel;
+  els.btnRotate.disabled = !hasSel;
+  const single = hasSel && selectedIdxs().length === 1;
+  els.btnForward.disabled = !single || state.editSel >= state.result.shapes.length - 1;
+  els.btnBackward.disabled = !single || state.editSel <= 0;
 }
 
 function pushOp(op) {
@@ -276,6 +289,11 @@ function applyOp(op, forward) {
   } else if (op.kind === 'insert') {
     if (forward) shapes.splice(op.idx, 0, cloneShape(op.shape));
     else shapes.splice(op.idx, 1);
+  } else if (op.kind === 'reorder') {
+    const from = forward ? op.from : op.to;
+    const to = forward ? op.to : op.from;
+    const [moved] = shapes.splice(from, 1);
+    shapes.splice(to, 0, moved);
   }
 }
 
@@ -303,6 +321,7 @@ function undoShape() {
   if (op.kind === 'remove') state.editSel = -1;
   else if (op.kind === 'removeMulti') { state.editSel = op.items[0].idx; state.editSelSet = new Set(op.items.map(i => i.idx)); }
   else if (op.kind === 'insert') state.editSel = -1;
+  else if (op.kind === 'reorder') state.editSel = op.from;
   else if (op.kind === 'multi') { state.editSel = op.items[0].idx; state.editSelSet = new Set(op.items.map(i => i.idx)); }
   else state.editSel = op.idx;
   updateUndoButtons();
@@ -316,6 +335,7 @@ function redoShape() {
   state.hist.push(op);
   if (op.kind === 'remove' || op.kind === 'removeMulti') { state.editSel = -1; state.editSelSet = new Set(); }
   else if (op.kind === 'multi') { state.editSel = op.items[0].idx; state.editSelSet = new Set(op.items.map(i => i.idx)); }
+  else if (op.kind === 'reorder') state.editSel = op.to;
   else state.editSel = op.idx;
   updateUndoButtons();
   refreshResultFromShapes(`Redo: ${op.label}`);
@@ -324,6 +344,111 @@ function redoShape() {
 function selectedIdxs() {
   if (state.editSelSet.size) return [...state.editSelSet].sort((a, b) => a - b);
   return state.editSel >= 0 ? [state.editSel] : [];
+}
+
+function shapeBBox(shape) {
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (const poly of shapePolygons(shape)) {
+    for (const p of poly) {
+      if (p.x < x0) x0 = p.x;
+      if (p.y < y0) y0 = p.y;
+      if (p.x > x1) x1 = p.x;
+      if (p.y > y1) y1 = p.y;
+    }
+  }
+  return { x0, y0, x1, y1, cx: (x0 + x1) / 2, cy: (y0 + y1) / 2 };
+}
+
+function transformSelected(mapMaker, primFn, label) {
+  const idxs = selectedIdxs();
+  if (!idxs.length || !state.result) return;
+  const items = idxs.map(idx => {
+    const shape = state.result.shapes[idx];
+    const before = cloneShape(shape);
+    const mapPt = mapMaker(shape);
+    if (primFn) primFn(shape.prim, mapPt);
+    for (const c of shape.contours || []) {
+      for (const sg of c) {
+        let p = mapPt(sg.x0, sg.y0); sg.x0 = p[0]; sg.y0 = p[1];
+        p = mapPt(sg.x, sg.y); sg.x = p[0]; sg.y = p[1];
+        if (sg.cx1 !== undefined) {
+          p = mapPt(sg.cx1, sg.cy1); sg.cx1 = p[0]; sg.cy1 = p[1];
+          p = mapPt(sg.cx2, sg.cy2); sg.cx2 = p[0]; sg.cy2 = p[1];
+        }
+      }
+    }
+    return { idx, before, after: cloneShape(shape) };
+  });
+  pushOp(items.length === 1
+    ? { kind: 'set', idx: items[0].idx, before: items[0].before, after: items[0].after, label }
+    : { kind: 'multi', items, label });
+  refreshResultFromShapes(label);
+}
+
+function flipSelected(axis) {
+  const primFlip = (p, mapPt) => {
+    if (!p) return;
+    if (p.type === 'rect') { const c = mapPt(p.x + p.w / 2, p.y + p.h / 2); p.x = c[0] - p.w / 2; p.y = c[1] - p.h / 2; }
+    else { const c = mapPt(p.cx, p.cy); p.cx = c[0]; p.cy = c[1]; }
+  };
+  transformSelected(
+    (shape) => {
+      const bb = shapeBBox(shape);
+      return axis === 'h' ? (x, y) => [2 * bb.cx - x, y] : (x, y) => [x, 2 * bb.cy - y];
+    },
+    primFlip,
+    axis === 'h' ? 'Flip horizontally' : 'Flip vertically');
+}
+
+function rotateSelected() {
+  transformSelected(
+    (shape) => {
+      const bb = shapeBBox(shape);
+      return (x, y) => [bb.cx - (y - bb.cy), bb.cy + (x - bb.cx)];
+    },
+    (p, mapPt) => {
+      if (!p) return;
+      if (p.type === 'rect') {
+        const c = mapPt(p.x + p.w / 2, p.y + p.h / 2);
+        const w = p.w; p.w = p.h; p.h = w;
+        p.x = c[0] - p.w / 2; p.y = c[1] - p.h / 2;
+      } else {
+        const c = mapPt(p.cx, p.cy);
+        p.cx = c[0]; p.cy = c[1];
+        if (p.type === 'ellipse') { const t = p.rx; p.rx = p.ry; p.ry = t; }
+      }
+    },
+    'Rotate 90°');
+}
+
+function moveSelectedZ(dir) {
+  const idxs = selectedIdxs();
+  if (idxs.length !== 1 || !state.result) return;
+  const idx = idxs[0];
+  const to = idx + dir;
+  if (to < 0 || to >= state.result.shapes.length) return;
+  pushOp({ kind: 'reorder', from: idx, to, label: dir > 0 ? `Bring shape #${idx + 1} forward` : `Send shape #${idx + 1} backward` });
+  const [moved] = state.result.shapes.splice(idx, 1);
+  state.result.shapes.splice(to, 0, moved);
+  state.editSel = to;
+  refreshResultFromShapes(dir > 0 ? `Shape #${idx + 1} brought forward` : `Shape #${idx + 1} sent backward`);
+}
+
+function recolorAll(sourceRgb, targetRgb, sourceHex, targetHex) {
+  // Match by colour distance, not exact hex: the optimizer's exact
+  // colour refit shifts fills off palette values.
+  const items = [];
+  state.result.shapes.forEach((s, i) => {
+    if (s.fill.kind !== 'solid') return;
+    const d2 = (s.fill.color[0] - sourceRgb[0]) ** 2 + (s.fill.color[1] - sourceRgb[1]) ** 2 + (s.fill.color[2] - sourceRgb[2]) ** 2;
+    if (d2 <= 900) items.push(i);
+  });
+  if (!items.length) { log(`No shapes near ${sourceHex}`, 'wn'); return; }
+  const opItems = items.map(idx => ({ idx, before: cloneShape(state.result.shapes[idx]) }));
+  for (const idx of items) state.result.shapes[idx].fill = { kind: 'solid', color: targetRgb.slice() };
+  for (const it of opItems) it.after = cloneShape(state.result.shapes[it.idx]);
+  pushOp({ kind: 'multi', items: opItems, label: `Recolor ${items.length} shapes ${sourceHex} → ${targetHex}` });
+  refreshResultFromShapes(`Recolored ${items.length} shapes ${sourceHex} → ${targetHex}`);
 }
 
 function deleteSelected() {
@@ -549,6 +674,12 @@ els.btnRedo.onclick = redoShape;
 window.addEventListener('keydown', (e) => {
   const tag = e.target?.tagName;
   if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || e.target?.isContentEditable) return;
+  if (state.editMode && state.editSel >= 0 && e.altKey && !e.ctrlKey && !e.metaKey) {
+    const ak = e.key.toLowerCase();
+    if (ak === 'h') { e.preventDefault(); flipSelected('h'); return; }
+    if (ak === 'v') { e.preventDefault(); flipSelected('v'); return; }
+    if (ak === 'r') { e.preventDefault(); rotateSelected(); return; }
+  }
   if (state.editMode && state.editSel >= 0 && !(e.ctrlKey || e.metaKey)) {
     if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); deleteSelected(); return; }
     const step = e.shiftKey ? 10 : 1;
@@ -635,6 +766,7 @@ function updateStatsUI(result, wallMs) {
   els.btnCopy.disabled = false;
   els.btnDownload.disabled = false;
   els.btnPng.disabled = false;
+  els.btnSvgz.disabled = false;
   els.btnConvert.disabled = false;
   setStatus(`Done — ${fmtBytes(s.svgBytes)}, similarity ${s.close20.toFixed(1)}%`);
 }
@@ -656,7 +788,7 @@ function resetWorker() {
 function traceViaWorker(rgba, w, h, opts, onProgress) {
   if (state.workerBusy) resetWorker();
   if (!state.worker) {
-    state.worker = new Worker(new URL('./worker.js?v=9', import.meta.url), { type: 'module' });
+    state.worker = new Worker(new URL('./worker.js?v=10', import.meta.url), { type: 'module' });
   }
   const worker = state.worker;
   const seq = ++workerSeq;
@@ -688,27 +820,172 @@ function traceViaWorker(rgba, w, h, opts, onProgress) {
   });
 }
 
-async function convert() {
-  if (!state.rgba) return;
-  const opts = readOptions();
-  els.btnConvert.disabled = true;
-  setStatus(`Tracing (${opts.preset})…`, true);
-  els.traceOverlay.hidden = false;
-  log(`Trace started: preset=${opts.preset}, simplify=${opts.simplifyEps}px`, 'ac');
-  // Let the UI paint before the synchronous trace blocks.
-  await new Promise(r => setTimeout(r, 30));
-  const t0 = performance.now();
-  let stageLabel = 'Tracing';
-  const timer = setInterval(() => {
-    const s = Math.round((performance.now() - t0) / 1000);
-    if (els.traceHint) els.traceHint.textContent = `${stageLabel} · ${s}s`;
-  }, 250);
-  const onProgress = (stage) => { stageLabel = stage; };
-  let result;
+// --- Batch queue / filmstrip -----------------------------------------------
+let itemSeq = 0;
+
+function currentItem() {
+  return state.items.find(i => i.id === state.activeId) || null;
+}
+
+function syncActiveToItem() {
+  const it = currentItem();
+  if (it) {
+    it.rgba = state.rgba;
+    it.rgbaOrig = state.rgbaOrig;
+    it.transformed = state.transformed;
+  }
+}
+
+function ensureActiveItem() {
+  let item = currentItem();
+  if (!item && state.rgba) {
+    item = { id: ++itemSeq, name: state.name || 'image', rgba: state.rgba, rgbaOrig: state.rgbaOrig, w: state.w, h: state.h, thumbUrl: null, status: 'queued', result: null, error: '' };
+    state.items.push(item);
+    state.activeId = item.id;
+    renderFilmstrip();
+  }
+  return item;
+}
+
+function clearResultUI() {
+  els.resultImg.removeAttribute('src');
+  els.compareImg.removeAttribute('src');
+  els.statPsnr.textContent = '—';
+  els.statMode.textContent = 'mode: —';
+  els.statBytes.textContent = '—';
+  els.statSaved.textContent = 'vs input: —';
+  els.statShapes.textContent = '—';
+  els.statSegs.textContent = '—';
+  els.statColors.textContent = '—';
+  els.statRegions.textContent = '—';
+  els.swatches.innerHTML = '';
+  els.svgCode.value = '';
+  els.btnCopy.disabled = true;
+  els.btnDownload.disabled = true;
+  els.btnPng.disabled = true;
+  els.btnSvgz.disabled = true;
+}
+
+function applyResultToUI(result, wallMs) {
+  state.result = result;
+  state.editSel = -1;
+  state.editSelSet = new Set();
+  state.hist = [];
+  state.future = [];
+  updateUndoButtons();
+  if (state.blobUrl) URL.revokeObjectURL(state.blobUrl);
+  const blob = new Blob([result.svg], { type: 'image/svg+xml' });
+  state.blobUrl = URL.createObjectURL(blob);
+  els.resultImg.src = state.blobUrl;
+  els.compareImg.src = state.blobUrl;
+  drawOriginal();
+  drawErrorMap();
+  setCompare(state.comparePos);
+  setView(state.view === 'original' ? 'result' : state.view);
+  applyFrameSize();
+  els.traceOverlay.hidden = true;
+  updateStatsUI(result, wallMs);
+  if (state.editMode) buildEditPaths();
+}
+
+function setActiveFromItem(item) {
+  state.activeId = item.id;
+  state.rgba = item.rgba;
+  state.rgbaOrig = item.rgbaOrig || item.rgba;
+  state.transformed = !!item.transformed;
+  state.w = item.w; state.h = item.h; state.name = item.name;
+  els.btnRestoreColors.hidden = !state.transformed;
+  els.imgInfo.textContent = `${item.name} · ${item.w}×${item.h}`;
+  els.landing.hidden = true;
+  els.workspace.hidden = false;
+  els.landError.hidden = true;
+  state.result = item.result || null;
+  state.editSel = -1;
+  state.editSelSet = new Set();
+  state.hist = [];
+  state.future = [];
+  updateUndoButtons();
+  resetZoom();
+  if (item.result) applyResultToUI(item.result, null);
+  else { clearResultUI(); setView(state.view); }
+  renderFilmstrip();
+  log(`Loaded ${item.name} (${item.w}×${item.h})`, 'ac');
+}
+
+function activateItem(id) {
+  if (id === state.activeId) return;
+  syncActiveToItem();
+  const item = state.items.find(i => i.id === id);
+  if (!item) return;
+  setActiveFromItem(item);
+  if (!item.result && item.status === 'queued') processQueue();
+}
+
+function removeItem(id) {
+  const idx = state.items.findIndex(i => i.id === id);
+  if (idx < 0) return;
+  const [item] = state.items.splice(idx, 1);
+  if (item.thumbUrl && item.thumbUrl.startsWith('blob:')) URL.revokeObjectURL(item.thumbUrl);
+  if (id === state.activeId) {
+    state.activeId = null;
+    if (state.items.length) setActiveFromItem(state.items[0]);
+    else {
+      state.result = null;
+      els.landing.hidden = false;
+      els.workspace.hidden = true;
+    }
+  }
+  renderFilmstrip();
+}
+
+function renderFilmstrip() {
+  const done = state.items.filter(i => i.status === 'done').length;
+  els.btnZip.hidden = done < 2;
+  if (!state.items.length) {
+    els.filmstrip.hidden = true;
+    els.filmstrip.innerHTML = '';
+    return;
+  }
+  els.filmstrip.hidden = false;
+  els.filmstrip.innerHTML = '';
+  for (const item of state.items) {
+    const el = document.createElement('div');
+    el.className = 'thumb' + (item.id === state.activeId ? ' active' : '') + (item.status === 'error' ? ' err' : '');
+    el.title = item.name;
+    if (item.thumbUrl) {
+      const img = document.createElement('img');
+      img.src = item.thumbUrl;
+      img.alt = item.name;
+      el.appendChild(img);
+    } else {
+      const ph = document.createElement('img');
+      ph.alt = item.name;
+      el.appendChild(ph);
+    }
+    const cap = document.createElement('div');
+    cap.className = 'thumb-cap';
+    cap.textContent = item.status === 'done' && item.result
+      ? `${fmtBytes(item.result.svg.length)} · ${item.result.stats.close20.toFixed(0)}%`
+      : item.status === 'tracing' ? 'tracing…'
+      : item.status === 'error' ? (item.error || 'failed').slice(0, 42)
+      : 'queued';
+    const rm = document.createElement('button');
+    rm.className = 'thumb-x';
+    rm.textContent = '×';
+    rm.title = 'Remove';
+    rm.onclick = (e) => { e.stopPropagation(); removeItem(item.id); };
+    el.append(cap, rm);
+    el.onclick = () => activateItem(item.id);
+    els.filmstrip.appendChild(el);
+  }
+}
+
+async function traceWithTarget(rgba, w, h, baseOpts, onProgress) {
+  const opts = { ...baseOpts };
   let aborted = false;
-  const traceAttempt = async () => {
+  const attempt = async () => {
     try {
-      const data = await traceViaWorker(state.rgba, state.w, state.h, opts, onProgress);
+      const data = await traceViaWorker(rgba, w, h, opts, onProgress);
       if (!data.ok) throw new Error(data.error || 'worker trace failed');
       return {
         svg: data.svg, stats: data.stats, palette: data.palette, shapes: data.shapes,
@@ -719,75 +996,193 @@ async function convert() {
     } catch (werr) {
       if (werr.message === 'superseded') { aborted = true; return null; }
       log(`Worker unavailable (${werr.message}) — tracing inline.`, 'wn');
-      return traceImage(state.rgba, state.w, state.h, { ...opts, onProgress });
+      return traceImage(rgba, w, h, { ...opts, onProgress });
     }
   };
-  try {
-    result = await traceAttempt();
-    if (aborted) { clearInterval(timer); return; }
-    const target = parseInt(els.optTargetSize?.value || '0', 10) || 0;
-    if (target > 0) {
-      const baseLambda = { compact: 450, balanced: 120, fidelity: 20, exact: 5 }[opts.preset] ?? 120;
-      let lambda = opts.penaltyPerByte ?? baseLambda;
-      let rounds = 0;
-      while (!aborted && result && result.svg.length > target && rounds < 4) {
-        const factor = Math.min(8, Math.max(2, Math.pow(result.svg.length / target, 2.2)));
-        lambda = Math.ceil(lambda * factor);
-        opts.penaltyPerByte = lambda;
-        log(`Over target (${fmtBytes(result.svg.length)} > ${fmtBytes(target)}) — retracing with penalty ${lambda}…`, 'ac');
-        result = await traceAttempt();
-        rounds++;
-      }
-      if (!aborted && result && rounds === 0 && result.svg.length < target * 0.55) {
-        const l2 = Math.max(8, Math.floor(lambda / 2.2));
-        if (l2 < lambda) {
-          opts.penaltyPerByte = l2;
-          log(`Well under target — retracing with penalty ${l2} for more detail…`, 'ac');
-          result = await traceAttempt();
-        }
+  let result = await attempt();
+  if (aborted || !result) return { result: null, aborted };
+  const target = parseInt(els.optTargetSize?.value || '0', 10) || 0;
+  if (target > 0) {
+    const baseLambda = { compact: 450, balanced: 120, fidelity: 20, exact: 5 }[opts.preset] ?? 120;
+    let lambda = opts.penaltyPerByte ?? baseLambda;
+    let rounds = 0;
+    while (!aborted && result && result.svg.length > target && rounds < 4) {
+      const factor = Math.min(8, Math.max(2, Math.pow(result.svg.length / target, 2.2)));
+      lambda = Math.ceil(lambda * factor);
+      opts.penaltyPerByte = lambda;
+      if (onProgress) log(`Over target (${fmtBytes(result.svg.length)} > ${fmtBytes(target)}) — retracing with penalty ${lambda}…`, 'ac');
+      result = await attempt();
+      rounds++;
+    }
+    if (!aborted && result && rounds === 0 && result.svg.length < target * 0.55) {
+      const l2 = Math.max(8, Math.floor(lambda / 2.2));
+      if (l2 < lambda) {
+        opts.penaltyPerByte = l2;
+        if (onProgress) log(`Well under target — retracing with penalty ${l2} for more detail…`, 'ac');
+        result = await attempt();
       }
     }
-  } catch (err) {
-    clearInterval(timer);
-    els.traceOverlay.hidden = true;
-    log(`Trace failed: ${err.message}`, 'wn');
-    setStatus('Failed — see log');
-    els.btnConvert.disabled = false;
-    return;
   }
-  clearInterval(timer);
-  if (aborted) return; // a newer convert() owns the UI now
-  const wall = Math.round(performance.now() - t0);
-  state.result = result;
-  state.editSel = -1;
-  state.editSelSet = new Set();
-  state.hist = [];
-  state.future = [];
-  updateUndoButtons();
-  if (state.editMode) buildEditPaths();
+  return { result, aborted };
+}
 
-  if (state.blobUrl) URL.revokeObjectURL(state.blobUrl);
-  const blob = new Blob([result.svg], { type: 'image/svg+xml' });
-  state.blobUrl = URL.createObjectURL(blob);
-  els.resultImg.src = state.blobUrl;
-  els.compareImg.src = state.blobUrl;
-
-  drawOriginal();
-  drawErrorMap();
-  setCompare(state.comparePos);
-  setView(state.view === 'original' ? 'result' : state.view);
-  applyFrameSize();
-
-  const s = result.stats;
-  state.lastMode = s.mode;
-  els.traceOverlay.hidden = true;
-  updateStatsUI(result, wall);
-  log(`Done in ${wall} ms: mode=${s.mode}, palette=${s.paletteSize}, regions=${s.regionCount}, paths=${s.shapeCount}, segments=${s.segmentCount}, PSNR=${s.psnr.toFixed(2)} dB, ${s.svgBytes} B`, 'ok');
-  log(`Stages(ms): ${Object.entries(s.stageMs).map(([k, v]) => `${k}=${v}`).join(' ')}`, '');
-  if (s.optimize) {
-    const o = s.optimize;
-    log(`Artist: ${o.accepted} accepted edits (refit ${o.colorRefits}, simplify ${o.simplified}, prune ${o.pruned}, merge ${o.merged}, inject ${o.injected}, coord ${o.coordMoves}, gradient ${o.gradientMoves}, z-order ${o.zSwaps}) in ${o.timeMs} ms — loss ${o.initialLoss.toLocaleString()} → ${o.finalLoss.toLocaleString()}`, 'ok');
+async function processQueue() {
+  const runId = ++state.queueRunId;
+  for (;;) {
+    if (runId !== state.queueRunId) return;
+    const item = state.items.find(i => i.id === state.activeId && i.status === 'queued')
+      || state.items.find(i => i.status === 'queued');
+    if (!item) return;
+    const isActive = item.id === state.activeId;
+    item.status = 'tracing';
+    renderFilmstrip();
+    const opts = readOptions();
+    updateUrlParams();
+    let stageLabel = 'Tracing';
+    let timer = null;
+    const t0 = performance.now();
+    if (isActive) {
+      els.btnConvert.disabled = true;
+      setStatus(`Tracing (${opts.preset})…`, true);
+      els.traceOverlay.hidden = false;
+      log(`Trace started: ${item.name} (preset=${opts.preset}, simplify=${opts.simplifyEps}px)`, 'ac');
+      timer = setInterval(() => {
+        const s = Math.round((performance.now() - t0) / 1000);
+        if (els.traceHint) els.traceHint.textContent = `${stageLabel} · ${s}s`;
+      }, 250);
+    }
+    try {
+      const { result, aborted } = await traceWithTarget(item.rgba, item.w, item.h, opts, isActive ? (s) => { stageLabel = s; } : null);
+      if (timer) clearInterval(timer);
+      if (aborted || runId !== state.queueRunId) {
+        if (result) { item.result = result; item.status = 'done'; }
+        else item.status = 'queued';
+        if (runId === state.queueRunId && isActive) els.traceOverlay.hidden = true;
+        renderFilmstrip();
+        return;
+      }
+      item.result = result;
+      item.status = 'done';
+      const wall = Math.round(performance.now() - t0);
+      if (isActive) {
+        els.traceOverlay.hidden = true;
+        applyResultToUI(result, wall);
+        const s = result.stats;
+        log(`Done in ${wall} ms: mode=${s.mode}, palette=${s.paletteSize}, regions=${s.regionCount}, paths=${s.shapeCount}, segments=${s.segmentCount}, PSNR=${s.psnr.toFixed(2)} dB, ${s.svgBytes} B`, 'ok');
+        log(`Stages(ms): ${Object.entries(s.stageMs).map(([k, v]) => `${k}=${v}`).join(' ')}`, '');
+        if (s.optimize) {
+          const o = s.optimize;
+          log(`Artist: ${o.accepted} accepted edits (refit ${o.colorRefits}, simplify ${o.simplified}, prune ${o.pruned}, merge ${o.merged}, inject ${o.injected}, coord ${o.coordMoves}, gradient ${o.gradientMoves}, z-order ${o.zSwaps}) in ${o.timeMs} ms — loss ${o.initialLoss.toLocaleString()} → ${o.finalLoss.toLocaleString()}`, 'ok');
+        }
+        els.btnConvert.disabled = false;
+      } else {
+        log(`Traced ${item.name}: ${fmtBytes(result.svg.length)}, similarity ${result.stats.close20.toFixed(1)}%`, 'ok');
+      }
+    } catch (err) {
+      if (timer) clearInterval(timer);
+      item.status = 'error';
+      item.error = err.message;
+      if (isActive) {
+        els.traceOverlay.hidden = true;
+        setStatus('Failed — see log');
+        els.btnConvert.disabled = false;
+        const wrap = document.getElementById('logBoxWrap');
+        if (wrap) wrap.open = true;
+      }
+      log(`Trace failed for ${item.name}: ${err.message}`, 'wn');
+    }
+    renderFilmstrip();
   }
+}
+
+// --- ZIP export (store/deflate, no dependencies) ------------------------------
+const CRC_TABLE = (() => {
+  const t = new Int32Array(256);
+  for (let n = 0; n < 256; n++) {
+    let c = n;
+    for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+    t[n] = c;
+  }
+  return t;
+})();
+function crc32(bytes) {
+  let c = -1;
+  for (let i = 0; i < bytes.length; i++) c = (c >>> 8) ^ CRC_TABLE[(c ^ bytes[i]) & 255];
+  return (c ^ -1) >>> 0;
+}
+async function deflateRaw(bytes) {
+  if (typeof CompressionStream === 'undefined') return null;
+  try {
+    const stream = new Blob([bytes]).stream().pipeThrough(new CompressionStream('deflate-raw'));
+    return new Uint8Array(await new Response(stream).arrayBuffer());
+  } catch { return null; }
+}
+async function buildZipBlob() {
+  const enc = new TextEncoder();
+  const parts = [];
+  const central = [];
+  let offset = 0;
+  const usedNames = new Set();
+  const now = new Date();
+  const dosTime = ((now.getHours() << 11) | (now.getMinutes() << 5) | (now.getSeconds() >> 1)) & 0xffff;
+  const dosDate = (((now.getFullYear() - 1980) << 9) | ((now.getMonth() + 1) << 5) | now.getDate()) & 0xffff;
+  let fileCount = 0;
+  for (const item of state.items) {
+    if (item.status !== 'done' || !item.result) continue;
+    fileCount++;
+    let fname = (item.name || 'image').replace(/\.[^.]+$/, '').replace(/[^\w\- ]+/g, '_').trim() || 'image';
+    let uniq = `${fname}.svg`;
+    let k = 2;
+    while (usedNames.has(uniq)) uniq = `${fname}-${k++}.svg`;
+    usedNames.add(uniq);
+    const nameBytes = enc.encode(uniq);
+    const raw = enc.encode(item.result.svg);
+    const deflated = await deflateRaw(raw);
+    const data = deflated || raw;
+    const method = deflated ? 8 : 0;
+    const crc = crc32(raw);
+    const lh = new DataView(new ArrayBuffer(30));
+    lh.setUint32(0, 0x04034b50, true); lh.setUint16(4, 20, true); lh.setUint16(6, 0x800, true);
+    lh.setUint16(8, method, true); lh.setUint16(10, dosTime, true); lh.setUint16(12, dosDate, true);
+    lh.setUint32(14, crc, true); lh.setUint32(18, data.length, true); lh.setUint32(22, raw.length, true);
+    lh.setUint16(26, nameBytes.length, true); lh.setUint16(28, 0, true);
+    parts.push(new Uint8Array(lh.buffer), nameBytes, data);
+    const ch = new DataView(new ArrayBuffer(46));
+    ch.setUint32(0, 0x02014b50, true); ch.setUint16(4, 20, true); ch.setUint16(6, 20, true); ch.setUint16(8, 0x800, true);
+    ch.setUint16(10, method, true); ch.setUint16(12, dosTime, true); ch.setUint16(14, dosDate, true);
+    ch.setUint32(16, crc, true); ch.setUint32(20, data.length, true); ch.setUint32(24, raw.length, true);
+    ch.setUint16(28, nameBytes.length, true);
+    ch.setUint32(42, offset, true);
+    central.push(new Uint8Array(ch.buffer), nameBytes);
+    offset += 30 + nameBytes.length + data.length;
+  }
+  const centralStart = offset;
+  let centralSize = 0;
+  for (const c of central) centralSize += c.length;
+  const eocd = new DataView(new ArrayBuffer(22));
+  eocd.setUint32(0, 0x06054b50, true);
+  eocd.setUint16(8, fileCount, true); eocd.setUint16(10, fileCount, true);
+  eocd.setUint32(12, centralSize, true); eocd.setUint32(16, centralStart, true);
+  return new Blob([...parts, ...central, new Uint8Array(eocd.buffer)], { type: 'application/zip' });
+}
+els.btnZip.onclick = async () => {
+  const blob = await buildZipBlob();
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = 'png2svg-batch.zip';
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+  log(`Saved batch ZIP (${fmtBytes(blob.size)})`, 'ok');
+};
+
+async function convert() {
+  if (!state.rgba) return;
+  const item = ensureActiveItem();
+  if (!item) return;
+  syncActiveToItem();
+  item.status = 'queued';
+  item.result = null;
+  processQueue();
 }
 
 els.btnConvert.onclick = convert;
@@ -892,7 +1287,9 @@ els.btnPng.onclick = async () => {
   const img = new Image();
   await new Promise((resolve, reject) => { img.onload = resolve; img.onerror = reject; img.src = state.blobUrl; });
   const c = document.createElement('canvas');
-  c.width = state.w; c.height = state.h;
+  const targetW = parseInt(els.pngSize?.value || '0', 10) || state.w;
+  c.width = targetW;
+  c.height = Math.max(1, Math.round(targetW * state.result.height / state.result.width));
   c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
   c.toBlob((blob) => {
     if (!blob) return;
@@ -907,13 +1304,25 @@ els.btnPng.onclick = async () => {
 // --- Shape edit actions -------------------------------------------------------
 els.btnDelete.onclick = deleteSelected;
 els.btnDuplicate.onclick = duplicateSelected;
+els.btnFlipH.onclick = () => flipSelected('h');
+els.btnFlipV.onclick = () => flipSelected('v');
+els.btnRotate.onclick = rotateSelected;
+els.btnForward.onclick = () => moveSelectedZ(1);
+els.btnBackward.onclick = () => moveSelectedZ(-1);
 els.swatches.addEventListener('click', (e) => {
   const sp = e.target.closest('span');
-  if (!sp || !state.editMode || state.editSel < 0) return;
+  if (!sp || !state.editMode) return;
   const m = /^#([0-9a-f]{6})$/i.exec(sp.title || '');
   if (!m) return;
   const n = parseInt(m[1], 16);
-  recolorSelected([(n >> 16) & 255, (n >> 8) & 255, n & 255], `Recolor shape #${state.editSel + 1} ${sp.title}`);
+  const rgb = [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+  if (state.editSel >= 0) {
+    recolorSelected(rgb, `Recolor shape #${state.editSel + 1} ${sp.title}`);
+  } else {
+    const tn = parseInt(els.editColor.value.slice(1), 16);
+    const trgb = [(tn >> 16) & 255, (tn >> 8) & 255, tn & 255];
+    recolorAll(rgb, trgb, sp.title.toLowerCase(), els.editColor.value.toLowerCase());
+  }
 });
 let colorBefore = null;
 els.editColor.addEventListener('focus', () => {
@@ -932,6 +1341,67 @@ els.editColor.addEventListener('change', () => {
   colorBefore = null;
   refreshResultFromShapes(`Recolored shape #${idx + 1} ${els.editColor.value}`);
 });
+
+els.btnSvgz.onclick = async () => {
+  if (!state.result) return;
+  const base = (state.name || 'image').replace(/\.[^.]+$/, '') || 'image';
+  try {
+    if (typeof CompressionStream === 'undefined') throw new Error('CompressionStream unsupported in this browser');
+    const stream = new Blob([state.result.svg]).stream().pipeThrough(new CompressionStream('gzip'));
+    const blob = await new Response(stream).blob();
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `${base}.svgz`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+    log(`Saved SVGZ (${fmtBytes(blob.size)})`, 'ok');
+  } catch (err) {
+    log(`SVGZ export failed: ${err.message}`, 'wn');
+  }
+};
+
+// --- URL parameters (shareable configurations) --------------------------------
+function applyUrlParams() {
+  const q = new URLSearchParams(location.search);
+  if (![...q.keys()].length) return;
+  const preset = q.get('preset');
+  if (preset && PRESETS[preset]) document.querySelector(`.preset[data-preset="${preset}"]`)?.click();
+  if (q.get('posterize') === '1' && els.optPosterize) els.optPosterize.checked = true;
+  if (q.get('simplify')) { els.optSimplify.value = q.get('simplify'); els.valSimplify.textContent = q.get('simplify'); }
+  if (q.get('colors')) {
+    els.optColorsAuto.checked = false; els.optColors.disabled = false;
+    els.optColors.value = q.get('colors'); els.valColors.textContent = q.get('colors');
+  }
+  if (q.get('minarea')) {
+    els.optMinAreaAuto.checked = false; els.optMinArea.disabled = false;
+    els.optMinArea.value = q.get('minarea'); els.valMinArea.textContent = q.get('minarea');
+  }
+  if (q.get('maxdim')) els.optMaxDim.value = q.get('maxdim');
+  if (q.get('time')) els.optTime.value = q.get('time');
+  if (q.get('seg')) els.optSegmentation.value = q.get('seg');
+  if (q.get('gradients') === '0') els.optGradients.checked = false;
+  if (q.get('subpixel') === '0' && els.optSubpixel) els.optSubpixel.checked = false;
+  if (q.get('transparent')) els.optTransparent.value = q.get('transparent');
+  if (q.get('target')) els.optTargetSize.value = q.get('target');
+  log('Applied configuration from URL parameters.', 'ac');
+}
+
+function updateUrlParams() {
+  const q = new URLSearchParams();
+  q.set('preset', currentPreset());
+  q.set('simplify', els.optSimplify.value);
+  if (!els.optColorsAuto.checked) q.set('colors', els.optColors.value);
+  if (!els.optMinAreaAuto.checked) q.set('minarea', els.optMinArea.value);
+  q.set('maxdim', els.optMaxDim.value);
+  q.set('time', els.optTime.value);
+  q.set('seg', els.optSegmentation.value);
+  if (!els.optGradients.checked) q.set('gradients', '0');
+  if (els.optSubpixel && !els.optSubpixel.checked) q.set('subpixel', '0');
+  if (els.optPosterize?.checked) q.set('posterize', '1');
+  if (els.optTransparent.value !== 'auto') q.set('transparent', els.optTransparent.value);
+  if (els.optTargetSize?.value !== '0') q.set('target', els.optTargetSize.value);
+  history.replaceState(null, '', `${location.pathname}?${q.toString()}`);
+}
 
 // --- Controls ---------------------------------------------------------------
 els.presetGrid.addEventListener('click', (e) => {
@@ -970,90 +1440,113 @@ els.viewTabs.addEventListener('click', (e) => {
 // not). Keyboard users get Enter/Space via the handler below.
 els.dropzone.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); els.fileInput.click(); } });
 els.fileInput.addEventListener('change', () => {
-  if (els.fileInput.files[0]) loadFile(els.fileInput.files[0]);
+  loadFiles(els.fileInput.files);
 });
 ['dragenter', 'dragover'].forEach(ev => els.dropzone.addEventListener(ev, (e) => { e.preventDefault(); els.dropzone.classList.add('drag'); }));
 ['dragleave', 'drop'].forEach(ev => els.dropzone.addEventListener(ev, (e) => { e.preventDefault(); els.dropzone.classList.remove('drag'); }));
 els.dropzone.addEventListener('drop', (e) => {
-  const f = e.dataTransfer.files[0];
-  if (f) loadFile(f);
+  if (e.dataTransfer.files.length) loadFiles(e.dataTransfer.files);
 });
 // Drop an image anywhere (landing or workspace), not just on the zone.
 window.addEventListener('dragover', (e) => e.preventDefault());
 window.addEventListener('drop', (e) => {
   if (e.defaultPrevented) return; // dropzone handler already took it
   const f = e.dataTransfer?.files?.[0];
-  if (f && f.type.startsWith('image/')) { e.preventDefault(); loadFile(f); }
+  if (f && f.type.startsWith('image/')) { e.preventDefault(); loadFiles(e.dataTransfer.files); }
 });
 window.addEventListener('paste', (e) => {
   const item = [...(e.clipboardData?.items || [])].find(i => i.type.startsWith('image/'));
   if (item) loadFile(item.getAsFile());
 });
 
-async function loadFile(file) {
-  if (!file) return;
+async function decodeFileToRgba(file) {
+  const maxSide = 2400;
+  const c = document.createElement('canvas');
   try {
-    // Decode via <img> (universal incl. HEIC on iOS Safari, where
-    // createImageBitmap is unreliable), downscaling during the blit
-    // instead of materializing a full-resolution bitmap first.
-    // Fall back to createImageBitmap if <img> decoding fails/times out.
-    const maxSide = 2400;
-    const c = document.createElement('canvas');
-    let decoded = false;
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    await new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error('decode timed out')), 20000);
+      img.onload = () => { clearTimeout(timer); resolve(); };
+      img.onerror = () => { clearTimeout(timer); reject(new Error('img decode failed')); };
+      img.src = url;
+    });
+    const sc = Math.min(1, maxSide / Math.max(img.naturalWidth, img.naturalHeight));
+    c.width = Math.max(1, Math.round(img.naturalWidth * sc));
+    c.height = Math.max(1, Math.round(img.naturalHeight * sc));
+    c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+    URL.revokeObjectURL(url);
+  } catch (e1) {
+    let bmp;
     try {
-      const url = URL.createObjectURL(file);
-      const img = new Image();
-      await new Promise((resolve, reject) => {
-        const timer = setTimeout(() => reject(new Error('decode timed out')), 20000);
-        img.onload = () => { clearTimeout(timer); resolve(); };
-        img.onerror = () => { clearTimeout(timer); reject(new Error('img decode failed')); };
-        img.src = url;
-      });
-      const s = Math.min(1, maxSide / Math.max(img.naturalWidth, img.naturalHeight));
-      c.width = Math.max(1, Math.round(img.naturalWidth * s));
-      c.height = Math.max(1, Math.round(img.naturalHeight * s));
-      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
-      URL.revokeObjectURL(url);
-      decoded = true;
-    } catch (e1) {
-      try {
-        const bmp = await createImageBitmap(file);
-        const s = Math.min(1, maxSide / Math.max(bmp.width, bmp.height));
-        c.width = Math.max(1, Math.round(bmp.width * s));
-        c.height = Math.max(1, Math.round(bmp.height * s));
-        c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
-        bmp.close?.();
-        decoded = true;
-      } catch (e2) {
-        throw new Error('this browser could not decode the file (unsupported format?)');
-      }
+      bmp = await createImageBitmap(file);
+    } catch (e2) {
+      throw new Error('this browser could not decode the file (unsupported format?)');
     }
-    if (!decoded) throw new Error('decode failed');
-    document.querySelectorAll('.sample').forEach(b => b.classList.remove('active'));
-    els.landError.hidden = true;
-    loadCanvas(c, file.name || 'pasted image');
-    convert();
-  } catch (err) {
-    const msg = `Could not load "${file.name || 'image'}": ${err.message}`;
-    log(msg, 'wn');
-    els.landError.textContent = msg;
-    els.landError.hidden = false;
-    setStatus(msg);
-    const wrap = document.getElementById('logBoxWrap');
-    if (wrap) wrap.open = true;
+    const sc = Math.min(1, maxSide / Math.max(bmp.width, bmp.height));
+    c.width = Math.max(1, Math.round(bmp.width * sc));
+    c.height = Math.max(1, Math.round(bmp.height * sc));
+    c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
+    bmp.close?.();
   }
+  const data = c.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, c.width, c.height).data;
+  return { rgba: new Uint8ClampedArray(data), w: c.width, h: c.height };
+}
+
+async function loadFiles(fileList) {
+  const files = [...fileList].filter(f => f && (f.type.startsWith('image/') || /\.(png|jpe?g|webp|gif|bmp|avif)$/i.test(f.name || '')));
+  if (!files.length) return;
+  document.querySelectorAll('.sample').forEach(b => b.classList.remove('active'));
+  const newItems = [];
+  for (const file of files) {
+    try {
+      const { rgba, w, h } = await decodeFileToRgba(file);
+      const item = { id: ++itemSeq, name: file.name || 'pasted image', rgba, rgbaOrig: new Uint8ClampedArray(rgba), w, h, thumbUrl: URL.createObjectURL(file), status: 'queued', result: null, error: '' };
+      state.items.push(item);
+      newItems.push(item);
+    } catch (err) {
+      const msg = `Could not load "${file.name || 'image'}": ${err.message}`;
+      log(msg, 'wn');
+      els.landError.textContent = msg;
+      els.landError.hidden = false;
+      setStatus(msg);
+      const wrap = document.getElementById('logBoxWrap');
+      if (wrap) wrap.open = true;
+    }
+  }
+  if (!newItems.length) return;
+  els.landError.hidden = true;
+  syncActiveToItem();
+  setActiveFromItem(newItems[0]);
+  processQueue();
+}
+
+function loadFile(file) {
+  return loadFiles([file]);
 }
 
 document.querySelectorAll('.sample').forEach(btn => {
   btn.addEventListener('click', () => {
     document.querySelectorAll('.sample').forEach(b => b.classList.toggle('active', b === btn));
     const canvas = SAMPLES[btn.dataset.sample]();
-    loadCanvas(canvas, `${btn.dataset.sample} sample`);
-    convert();
+    const info = extractRgba(canvas);
+    const thumbC = document.createElement('canvas');
+    thumbC.width = 160;
+    thumbC.height = Math.max(1, Math.round(160 * info.h / info.w));
+    thumbC.getContext('2d').drawImage(canvas, 0, 0, thumbC.width, thumbC.height);
+    syncActiveToItem();
+    const item = { id: ++itemSeq, name: `${btn.dataset.sample} sample`, rgba: info.rgba, rgbaOrig: new Uint8ClampedArray(info.rgba), w: info.w, h: info.h, thumbUrl: thumbC.toDataURL(), status: 'queued', result: null, error: '' };
+    state.items.push(item);
+    setActiveFromItem(item);
+    processQueue();
   });
 });
 
 window.addEventListener('resize', applyFrameSize);
 
 // --- Init: landing first; workspace appears on first image load ------------
+applyUrlParams();
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.register('./sw.js').catch(() => {});
+}
 log('png2svg ready. Drop an image, pick a sample, or paste (Ctrl+V).', 'ac');

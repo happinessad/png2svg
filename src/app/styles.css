@@ -116,6 +116,14 @@ details.sec[open]>summary::before{content:'▾ '}
 details.sec>summary:hover{color:var(--tx)}
 @media (max-width:1100px){.land-title{font-size:26px}.land-drop{padding:34px 18px}}
 [hidden]{display:none!important}
+.filmstrip{display:flex;gap:8px;overflow-x:auto;padding:8px 12px;background:var(--p1);border-top:1px solid var(--bd)}
+.thumb{position:relative;flex:0 0 auto;width:92px;cursor:pointer;border:2px solid transparent;border-radius:8px;overflow:hidden;background:var(--p2)}
+.thumb img{width:92px;height:64px;object-fit:cover;display:block;background:#05070c}
+.thumb.active{border-color:var(--ac)}
+.thumb.err{opacity:.55}
+.thumb-cap{font-size:9.5px;font-family:var(--mono);color:var(--mu);padding:3px 5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.thumb-x{position:absolute;top:2px;right:2px;width:18px;height:18px;border-radius:50%;border:0;background:rgba(0,0,0,.65);color:#fff;cursor:pointer;font-size:12px;line-height:1;padding:0}
+.thumb-x:hover{background:rgba(180,40,40,.85)}
 .quick-row{display:flex;gap:5px;flex-wrap:wrap}
 .quick-row .btn{flex:1}
 #editCanvas{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:6}
