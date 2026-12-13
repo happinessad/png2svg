@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.0.1
+
+- npm metadata: repository/homepage/bugs links and keywords
+  (code unchanged from 2.0.0).
+
 ## 2.0.0 — first public release
 
 - Clean flat/text tracing: palette recovery with blend rejection and a
