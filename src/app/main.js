@@ -978,6 +978,13 @@ function renderFilmstrip() {
     el.onclick = () => activateItem(item.id);
     els.filmstrip.appendChild(el);
   }
+  // Always-visible affordance to add more images without leaving the workspace.
+  const add = document.createElement('label');
+  add.className = 'thumb thumb-add';
+  add.htmlFor = 'fileInput';
+  add.title = 'Add images';
+  add.innerHTML = '<span class="thumb-plus">+</span><span class="thumb-cap">Add images</span>';
+  els.filmstrip.appendChild(add);
 }
 
 async function traceWithTarget(rgba, w, h, baseOpts, onProgress) {
