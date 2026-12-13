@@ -1,5 +1,22 @@
 # Changelog
 
+## 2.1.0
+
+- Web UI: tracing in a Web Worker with live stage progress
+  (Segmenting → Tracing → Artist refinement passes)
+- Batch conversion: queue with filmstrip thumbnails, per-item status,
+  stop button, and Download-all as ZIP (deflate)
+- Target file size option: penalty auto-escalates across retraces
+  until the SVG fits the chosen budget
+- Shape editor: flip/rotate/z-order, recolor all shapes of a color,
+  delete/duplicate/nudge — all undoable, touch-friendly on mobile
+- SVGZ export (gzip), PNG export at chosen width, shareable URL
+  parameters (preset/simplify/target…), PWA install + offline shell
+- Exported SVGs carry a `<title>` from the source filename
+- CLI: stdin/stdout piping (`-`), same `<title>` in output
+- Mobile fixes: label-based file picker, visible load errors,
+  responsive workspace layout
+
 ## 2.0.1
 
 - npm metadata: repository/homepage/bugs links and keywords
