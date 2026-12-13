@@ -4,7 +4,8 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>png2svg — Smart Raster to SVG Vectorizer</title>
-<link rel="stylesheet" href="src/app/styles.css">
+<!-- Bump ?v= whenever styles.css/main.js change: GitHub Pages caches assets -->
+<link rel="stylesheet" href="src/app/styles.css?v=3">
 </head>
 <body>
   <!-- Landing: start by giving us an image. Nothing else to learn. -->
@@ -23,7 +24,7 @@
       <label class="drop land-drop" id="dropzone" for="fileInput" tabindex="0">
         <span class="land-drop-title">Drag &amp; drop an image here</span>
         <span class="hint land-hint">or tap to browse — PNG, JPG, WebP</span>
-        <input type="file" id="fileInput" class="sr-input" accept="image/*">
+        <input type="file" id="fileInput" class="sr-input" accept="image/*" style="position:absolute;width:1px;height:1px;opacity:0;overflow:hidden">
       </label>
       <div id="landError" class="land-error" hidden></div>
       <div class="land-samples">
@@ -200,6 +201,6 @@
       </details>
     </aside>
   </div>
-<script type="module" src="src/app/main.js"></script>
+<script type="module" src="src/app/main.js?v=3"></script>
 </body>
 </html>

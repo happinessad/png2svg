@@ -654,22 +654,41 @@ async function loadFile(file) {
   if (!file) return;
   try {
     // Decode via <img> (universal incl. HEIC on iOS Safari, where
-    // createImageBitmap is unreliable) and downscale during the blit
+    // createImageBitmap is unreliable), downscaling during the blit
     // instead of materializing a full-resolution bitmap first.
-    const url = URL.createObjectURL(file);
-    const img = new Image();
-    await new Promise((resolve, reject) => {
-      img.onload = resolve;
-      img.onerror = () => reject(new Error('this browser could not decode the file (unsupported format?)'));
-      img.src = url;
-    });
+    // Fall back to createImageBitmap if <img> decoding fails/times out.
     const maxSide = 2400;
-    const s = Math.min(1, maxSide / Math.max(img.naturalWidth, img.naturalHeight));
     const c = document.createElement('canvas');
-    c.width = Math.max(1, Math.round(img.naturalWidth * s));
-    c.height = Math.max(1, Math.round(img.naturalHeight * s));
-    c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
-    URL.revokeObjectURL(url);
+    let decoded = false;
+    try {
+      const url = URL.createObjectURL(file);
+      const img = new Image();
+      await new Promise((resolve, reject) => {
+        const timer = setTimeout(() => reject(new Error('decode timed out')), 20000);
+        img.onload = () => { clearTimeout(timer); resolve(); };
+        img.onerror = () => { clearTimeout(timer); reject(new Error('img decode failed')); };
+        img.src = url;
+      });
+      const s = Math.min(1, maxSide / Math.max(img.naturalWidth, img.naturalHeight));
+      c.width = Math.max(1, Math.round(img.naturalWidth * s));
+      c.height = Math.max(1, Math.round(img.naturalHeight * s));
+      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+      URL.revokeObjectURL(url);
+      decoded = true;
+    } catch (e1) {
+      try {
+        const bmp = await createImageBitmap(file);
+        const s = Math.min(1, maxSide / Math.max(bmp.width, bmp.height));
+        c.width = Math.max(1, Math.round(bmp.width * s));
+        c.height = Math.max(1, Math.round(bmp.height * s));
+        c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
+        bmp.close?.();
+        decoded = true;
+      } catch (e2) {
+        throw new Error('this browser could not decode the file (unsupported format?)');
+      }
+    }
+    if (!decoded) throw new Error('decode failed');
     document.querySelectorAll('.sample').forEach(b => b.classList.remove('active'));
     els.landError.hidden = true;
     loadCanvas(c, file.name || 'pasted image');
