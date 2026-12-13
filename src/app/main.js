@@ -14,7 +14,7 @@ const els = {
   optMinArea: $('optMinArea'), valMinArea: $('valMinArea'), optMinAreaAuto: $('optMinAreaAuto'),
   optMaxDim: $('optMaxDim'), optTransparent: $('optTransparent'), optGradients: $('optGradients'),
   optPosterize: $('optPosterize'), optSubpixel: $('optSubpixel'),
-  optTime: $('optTime'), optSegmentation: $('optSegmentation'),
+  optTime: $('optTime'), optSegmentation: $('optSegmentation'), optTargetSize: $('optTargetSize'),
   btnConvert: $('btnConvert'), btnCopy: $('btnCopy'), btnDownload: $('btnDownload'),
   viewTabs: $('viewTabs'), stage: $('stage'), stageInner: $('stageInner'), frame: $('frame'),
   resultImg: $('resultImg'), origCanvas: $('origCanvas'), errorCanvas: $('errorCanvas'),
@@ -40,7 +40,7 @@ const state = {
   view: 'result', zoom: 1, panX: 0, panY: 0,
   preset: 'balanced', comparePos: 50,
   editMode: false, editSel: -1, editPaths: [], editDrag: null, editBlobUrl: null,
-  hist: [], future: [], lastNudge: null, nudgeActive: false,
+  hist: [], future: [], lastNudge: null, nudgeActive: false, editSelSet: new Set(),
   worker: null, workerBusy: false, workerReject: null,
 };
 
@@ -186,8 +186,10 @@ function drawEditOverlay() {
   if (!state.editMode) return;
   ctx.lineWidth = Math.max(1, res.width / 900);
   state.editPaths.forEach((path, i) => {
-    const pth = (i === state.editSel && state.editDrag) ? shapePath2D(res.shapes[i]) : path;
-    ctx.strokeStyle = i === state.editSel ? 'rgba(250,204,21,0.95)' : 'rgba(56,189,248,0.28)';
+    const inDrag = state.editDrag && state.editDrag.items.some(it => it.idx === i);
+    const pth = inDrag ? shapePath2D(res.shapes[i]) : path;
+    const selected = state.editSelSet.has(i) || i === state.editSel;
+    ctx.strokeStyle = selected ? 'rgba(250,204,21,0.95)' : 'rgba(56,189,248,0.28)';
     ctx.stroke(pth);
   });
   updateUndoButtons();
@@ -243,7 +245,7 @@ function refreshResultFromShapes(label) {
 function updateUndoButtons() {
   els.btnUndo.disabled = !state.hist.length;
   els.btnRedo.disabled = !state.future.length;
-  const hasSel = state.editSel >= 0 && !!state.result;
+  const hasSel = (state.editSelSet.size > 0 || state.editSel >= 0) && !!state.result;
   els.btnDelete.disabled = !hasSel;
   els.btnDuplicate.disabled = !hasSel;
 }
@@ -260,9 +262,17 @@ function applyOp(op, forward) {
   const shapes = state.result.shapes;
   if (op.kind === 'set') {
     shapes[op.idx] = cloneShape(forward ? op.after : op.before);
+  } else if (op.kind === 'multi') {
+    for (const it of op.items) shapes[it.idx] = cloneShape(forward ? it.after : it.before);
   } else if (op.kind === 'remove') {
     if (forward) shapes.splice(op.idx, 1);
     else shapes.splice(op.idx, 0, cloneShape(op.shape));
+  } else if (op.kind === 'removeMulti') {
+    if (forward) {
+      for (let i = op.items.length - 1; i >= 0; i--) shapes.splice(op.items[i].idx, 1);
+    } else {
+      for (const it of op.items) shapes.splice(it.idx, 0, cloneShape(it.shape));
+    }
   } else if (op.kind === 'insert') {
     if (forward) shapes.splice(op.idx, 0, cloneShape(op.shape));
     else shapes.splice(op.idx, 1);
@@ -272,8 +282,17 @@ function applyOp(op, forward) {
 function finalizeEdit(d) {
   // Per-shape history entries keep snapshots cheap even on
   // posterize-sized shape lists.
-  pushOp({ kind: 'set', idx: d.idx, before: cloneShape(d.orig), after: cloneShape(state.result.shapes[d.idx]), label: `Move shape #${d.idx + 1}` });
-  refreshResultFromShapes(`Moved shape #${d.idx + 1} by (${Math.round(d.dx)}, ${Math.round(d.dy)}) px`);
+  if (d.items.length === 1) {
+    const it = d.items[0];
+    pushOp({ kind: 'set', idx: it.idx, before: cloneShape(it.orig), after: cloneShape(state.result.shapes[it.idx]), label: `Move shape #${it.idx + 1}` });
+  } else {
+    pushOp({
+      kind: 'multi',
+      items: d.items.map(it => ({ idx: it.idx, before: cloneShape(it.orig), after: cloneShape(state.result.shapes[it.idx]) })),
+      label: `Move ${d.items.length} shapes`,
+    });
+  }
+  refreshResultFromShapes(`Moved shape${d.items.length > 1 ? 's' : ''} #${d.items.map(i => i.idx + 1).join(', ')} by (${Math.round(d.dx)}, ${Math.round(d.dy)}) px`);
 }
 
 function undoShape() {
@@ -281,7 +300,11 @@ function undoShape() {
   if (!op || !state.result) return;
   applyOp(op, false);
   state.future.push(op);
-  state.editSel = op.kind === 'insert' ? -1 : op.idx;
+  if (op.kind === 'remove') state.editSel = -1;
+  else if (op.kind === 'removeMulti') { state.editSel = op.items[0].idx; state.editSelSet = new Set(op.items.map(i => i.idx)); }
+  else if (op.kind === 'insert') state.editSel = -1;
+  else if (op.kind === 'multi') { state.editSel = op.items[0].idx; state.editSelSet = new Set(op.items.map(i => i.idx)); }
+  else state.editSel = op.idx;
   updateUndoButtons();
   refreshResultFromShapes(`Undo: ${op.label}`);
 }
@@ -291,18 +314,36 @@ function redoShape() {
   if (!op || !state.result) return;
   applyOp(op, true);
   state.hist.push(op);
-  state.editSel = op.kind === 'remove' ? -1 : op.idx;
+  if (op.kind === 'remove' || op.kind === 'removeMulti') { state.editSel = -1; state.editSelSet = new Set(); }
+  else if (op.kind === 'multi') { state.editSel = op.items[0].idx; state.editSelSet = new Set(op.items.map(i => i.idx)); }
+  else state.editSel = op.idx;
   updateUndoButtons();
   refreshResultFromShapes(`Redo: ${op.label}`);
 }
 
+function selectedIdxs() {
+  if (state.editSelSet.size) return [...state.editSelSet].sort((a, b) => a - b);
+  return state.editSel >= 0 ? [state.editSel] : [];
+}
+
 function deleteSelected() {
-  const idx = state.editSel;
-  if (idx < 0 || !state.result) return;
-  pushOp({ kind: 'remove', idx, shape: cloneShape(state.result.shapes[idx]), label: `Delete shape #${idx + 1}` });
-  state.result.shapes.splice(idx, 1);
-  state.editSel = -1;
-  refreshResultFromShapes(`Deleted shape #${idx + 1}`);
+  const idxs = selectedIdxs();
+  if (!idxs.length || !state.result) return;
+  if (idxs.length === 1) {
+    const idx = idxs[0];
+    pushOp({ kind: 'remove', idx, shape: cloneShape(state.result.shapes[idx]), label: `Delete shape #${idx + 1}` });
+    state.result.shapes.splice(idx, 1);
+    state.editSel = -1;
+    state.editSelSet = new Set();
+    refreshResultFromShapes(`Deleted shape #${idx + 1}`);
+  } else {
+    const items = idxs.map(idx => ({ idx, shape: cloneShape(state.result.shapes[idx]) }));
+    pushOp({ kind: 'removeMulti', items, label: `Delete ${idxs.length} shapes` });
+    for (let i = idxs.length - 1; i >= 0; i--) state.result.shapes.splice(idxs[i], 1);
+    state.editSel = -1;
+    state.editSelSet = new Set();
+    refreshResultFromShapes(`Deleted ${idxs.length} shapes`);
+  }
 }
 
 function duplicateSelected() {
@@ -313,39 +354,51 @@ function duplicateSelected() {
   pushOp({ kind: 'insert', idx: idx + 1, shape: cloneShape(copy), label: `Duplicate shape #${idx + 1}` });
   state.result.shapes.splice(idx + 1, 0, copy);
   state.editSel = idx + 1;
+  state.editSelSet = new Set([idx + 1]);
   refreshResultFromShapes(`Duplicated shape #${idx + 1}`);
 }
 
 function recolorSelected(color, label, beforeShape) {
-  const idx = state.editSel;
-  if (idx < 0 || !state.result) return;
-  const before = beforeShape || cloneShape(state.result.shapes[idx]);
-  state.result.shapes[idx].fill = { kind: 'solid', color: color.slice() };
-  pushOp({ kind: 'set', idx, before, after: cloneShape(state.result.shapes[idx]), label });
+  const idxs = selectedIdxs();
+  if (!idxs.length || !state.result) return;
+  const items = idxs.map(idx => {
+    const before = (idxs.length === 1 && beforeShape) ? beforeShape : cloneShape(state.result.shapes[idx]);
+    state.result.shapes[idx].fill = { kind: 'solid', color: color.slice() };
+    return { idx, before, after: cloneShape(state.result.shapes[idx]) };
+  });
+  if (items.length === 1) {
+    pushOp({ kind: 'set', idx: items[0].idx, before: items[0].before, after: items[0].after, label });
+  } else {
+    pushOp({ kind: 'multi', items, label });
+  }
   refreshResultFromShapes(label);
 }
 
 function nudgeSelected(dx, dy) {
-  const idx = state.editSel;
-  if (idx < 0 || !state.result) return;
-  const shape = state.result.shapes[idx];
+  const idxs = selectedIdxs();
+  if (!idxs.length || !state.result) return;
   const now = performance.now();
   const ln = state.lastNudge;
-  if (!ln || ln.idx !== idx || now - ln.time > 900) {
-    state.lastNudge = { idx, time: now, op: { kind: 'set', idx, before: cloneShape(shape), after: null, label: `Nudge shape #${idx + 1}` } };
-    state.hist.push(state.lastNudge.op);
+  const sameSet = ln && ln.key === idxs.join(',');
+  if (!sameSet || now - ln.time > 900) {
+    const items = idxs.map(idx => ({ idx, before: cloneShape(state.result.shapes[idx]), after: null }));
+    const op = items.length > 1
+      ? { kind: 'multi', items, label: `Nudge ${items.length} shapes` }
+      : { kind: 'set', idx: items[0].idx, before: items[0].before, after: null, label: `Nudge shape #${items[0].idx + 1}` };
+    state.hist.push(op);
     if (state.hist.length > 50) state.hist.shift();
     state.future = [];
+    state.lastNudge = { key: idxs.join(','), time: now, op, items };
   }
   state.lastNudge.time = now;
   state.nudgeActive = true;
-  offsetShapeInPlace(shape, dx, dy);
-  state.lastNudge.op.after = cloneShape(shape);
+  for (const idx of idxs) offsetShapeInPlace(state.result.shapes[idx], dx, dy);
+  for (const it of state.lastNudge.items) it.after = cloneShape(state.result.shapes[it.idx]);
+  if (state.lastNudge.op.kind === 'set') state.lastNudge.op.after = state.lastNudge.items[0].after;
   updateUndoButtons();
   scheduleEditRefresh();
 }
 
-// --- Views / zoom / compare -------------------------------------------------
 function shapePath2D(shape) {
   const path = new Path2D();
   for (const poly of shapePolygons(shape)) {
@@ -443,16 +496,31 @@ els.stage.addEventListener('pointerdown', (e) => {
   if (!state.editMode || !state.result) return;
   const pt = framePoint(e);
   const ctx = els.editCanvas.getContext('2d');
+  let hit = -1;
   for (let i = state.editPaths.length - 1; i >= 0; i--) {
-    if (ctx.isPointInPath(state.editPaths[i], pt.x, pt.y, 'evenodd')) {
-      state.editSel = i;
-      state.editDrag = { idx: i, start: pt, orig: cloneShape(state.result.shapes[i]), dx: 0, dy: 0, moved: false };
-      els.stage.setPointerCapture(e.pointerId);
-      drawEditOverlay();
-      e.preventDefault();
-      break;
-    }
+    if (ctx.isPointInPath(state.editPaths[i], pt.x, pt.y, 'evenodd')) { hit = i; break; }
   }
+  if (e.shiftKey) {
+    if (hit < 0) return;
+    if (state.editSelSet.has(hit)) state.editSelSet.delete(hit);
+    else state.editSelSet.add(hit);
+    state.editSel = hit;
+    drawEditOverlay();
+    return;
+  }
+  if (hit < 0) {
+    state.editSel = -1;
+    state.editSelSet = new Set();
+    drawEditOverlay();
+    return;
+  }
+  state.editSel = hit;
+  if (!state.editSelSet.has(hit)) state.editSelSet = new Set([hit]);
+  const items = [...state.editSelSet].map(idx => ({ idx, orig: cloneShape(state.result.shapes[idx]) }));
+  state.editDrag = { items, start: pt, dx: 0, dy: 0, moved: false };
+  els.stage.setPointerCapture(e.pointerId);
+  drawEditOverlay();
+  e.preventDefault();
 });
 els.stage.addEventListener('pointermove', (e) => {
   if (!state.editDrag) return;
@@ -462,9 +530,11 @@ els.stage.addEventListener('pointermove', (e) => {
   d.dy = pt.y - d.start.y;
   if (!d.moved && Math.hypot(d.dx, d.dy) < 1) return;
   d.moved = true;
-  const fresh = cloneShape(d.orig);
-  offsetShapeInPlace(fresh, d.dx, d.dy);
-  state.result.shapes[d.idx] = fresh;
+  for (const it of d.items) {
+    const fresh = cloneShape(it.orig);
+    offsetShapeInPlace(fresh, d.dx, d.dy);
+    state.result.shapes[it.idx] = fresh;
+  }
   drawEditOverlay();
   scheduleEditRefresh();
 });
@@ -583,10 +653,10 @@ function resetWorker() {
   state.workerBusy = false;
 }
 
-function traceViaWorker(rgba, w, h, opts) {
+function traceViaWorker(rgba, w, h, opts, onProgress) {
   if (state.workerBusy) resetWorker();
   if (!state.worker) {
-    state.worker = new Worker(new URL('./worker.js?v=7', import.meta.url), { type: 'module' });
+    state.worker = new Worker(new URL('./worker.js?v=9', import.meta.url), { type: 'module' });
   }
   const worker = state.worker;
   const seq = ++workerSeq;
@@ -598,7 +668,11 @@ function traceViaWorker(rgba, w, h, opts) {
       if (state.workerReject === wrappedReject) state.workerReject = null;
       state.workerBusy = false;
     };
-    const onMsg = (e) => { if (seq !== workerSeq) return; cleanup(); resolve(e.data); };
+    const onMsg = (e) => {
+      if (seq !== workerSeq) return;
+      if (e.data?.type === 'progress') { onProgress?.(e.data.stage); return; }
+      cleanup(); resolve(e.data);
+    };
     const onErr = (err) => {
       if (seq !== workerSeq) return;
       cleanup();
@@ -609,7 +683,8 @@ function traceViaWorker(rgba, w, h, opts) {
     worker.addEventListener('message', onMsg);
     worker.addEventListener('error', onErr);
     const buf = rgba.buffer.slice(rgba.byteOffset, rgba.byteOffset + rgba.byteLength);
-    worker.postMessage({ rgba: buf, w, h, opts }, [buf]);
+    const { onProgress: _drop, ...wireOpts } = opts;
+    worker.postMessage({ rgba: buf, w, h, opts: wireOpts }, [buf]);
   });
 }
 
@@ -623,28 +698,53 @@ async function convert() {
   // Let the UI paint before the synchronous trace blocks.
   await new Promise(r => setTimeout(r, 30));
   const t0 = performance.now();
+  let stageLabel = 'Tracing';
   const timer = setInterval(() => {
     const s = Math.round((performance.now() - t0) / 1000);
-    if (els.traceHint) els.traceHint.textContent = `running for ${s}s — large images can take a bit`;
+    if (els.traceHint) els.traceHint.textContent = `${stageLabel} · ${s}s`;
   }, 250);
+  const onProgress = (stage) => { stageLabel = stage; };
   let result;
   let aborted = false;
-  try {
+  const traceAttempt = async () => {
     try {
-      const data = await traceViaWorker(state.rgba, state.w, state.h, opts);
+      const data = await traceViaWorker(state.rgba, state.w, state.h, opts, onProgress);
       if (!data.ok) throw new Error(data.error || 'worker trace failed');
-      result = {
+      return {
         svg: data.svg, stats: data.stats, palette: data.palette, shapes: data.shapes,
         width: data.width, height: data.height,
         rendered: new Uint8ClampedArray(data.rendered),
         workRgba: new Uint8ClampedArray(data.workRgba),
       };
     } catch (werr) {
-      if (werr.message === 'superseded') {
-        aborted = true;
-      } else {
-        log(`Worker unavailable (${werr.message}) — tracing inline.`, 'wn');
-        result = traceImage(state.rgba, state.w, state.h, opts);
+      if (werr.message === 'superseded') { aborted = true; return null; }
+      log(`Worker unavailable (${werr.message}) — tracing inline.`, 'wn');
+      return traceImage(state.rgba, state.w, state.h, { ...opts, onProgress });
+    }
+  };
+  try {
+    result = await traceAttempt();
+    if (aborted) { clearInterval(timer); return; }
+    const target = parseInt(els.optTargetSize?.value || '0', 10) || 0;
+    if (target > 0) {
+      const baseLambda = { compact: 450, balanced: 120, fidelity: 20, exact: 5 }[opts.preset] ?? 120;
+      let lambda = opts.penaltyPerByte ?? baseLambda;
+      let rounds = 0;
+      while (!aborted && result && result.svg.length > target && rounds < 4) {
+        const factor = Math.min(8, Math.max(2, Math.pow(result.svg.length / target, 2.2)));
+        lambda = Math.ceil(lambda * factor);
+        opts.penaltyPerByte = lambda;
+        log(`Over target (${fmtBytes(result.svg.length)} > ${fmtBytes(target)}) — retracing with penalty ${lambda}…`, 'ac');
+        result = await traceAttempt();
+        rounds++;
+      }
+      if (!aborted && result && rounds === 0 && result.svg.length < target * 0.55) {
+        const l2 = Math.max(8, Math.floor(lambda / 2.2));
+        if (l2 < lambda) {
+          opts.penaltyPerByte = l2;
+          log(`Well under target — retracing with penalty ${l2} for more detail…`, 'ac');
+          result = await traceAttempt();
+        }
       }
     }
   } catch (err) {
@@ -660,6 +760,7 @@ async function convert() {
   const wall = Math.round(performance.now() - t0);
   state.result = result;
   state.editSel = -1;
+  state.editSelSet = new Set();
   state.hist = [];
   state.future = [];
   updateUndoButtons();

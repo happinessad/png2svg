@@ -148,6 +148,15 @@
             </select>
           </label>
         </div>
+        <div class="ctrl">
+          <div class="ctrl-r"><span>Target file size</span></div>
+          <select id="optTargetSize">
+            <option value="0" selected>Off (preset decides)</option>
+            <option value="102400">≤ 100 KB</option>
+            <option value="307200">≤ 300 KB</option>
+            <option value="1048576">≤ 1 MB</option>
+          </select>
+        </div>
         <p class="note">How the trace stays clean: true solid colors are recovered first
           (anti-aliasing blends are rejected), every pixel snaps to its nearest color,
           speckles are absorbed into their neighbours, straight runs become single lines,
@@ -222,6 +231,6 @@
       </details>
     </aside>
   </div>
-<script type="module" src="src/app/main.js?v=7"></script>
+<script type="module" src="src/app/main.js?v=9"></script>
 </body>
 </html>

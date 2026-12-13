@@ -162,6 +162,7 @@ function borderModeOf(map, W, H, count) {
 export function traceImage(rgbaIn, W, H, opts = {}) {
   const t0 = performance.now();
   const cfg = resolveOptions(opts);
+  const prog = (s) => { try { opts.onProgress?.(s); } catch { /* progress is cosmetic */ } };
   const stageMs = {};
   const origW = W, origH = H;
 
@@ -189,6 +190,7 @@ export function traceImage(rgbaIn, W, H, opts = {}) {
 
   // 2. Analyze.
   let t = performance.now();
+  prog('Analyzing image');
   const analysis = analyzeImage(workOrig, workW, workH);
   stageMs.analyze = performance.now() - t;
   // Posterize is defined on the dense photo-palette branch (colour-
@@ -204,6 +206,7 @@ export function traceImage(rgbaIn, W, H, opts = {}) {
   // on transparent grounds are the visible defect there); photo keeps
   // the partition (measured mixed there) unless explicitly requested.
   const layered = cfg.layered === null ? mode === 'flat' : cfg.layered;
+  prog('Segmenting');
 
   // 3. Denoise only for noisy non-flat images.
   t = performance.now();
@@ -831,6 +834,7 @@ export function traceImage(rgbaIn, W, H, opts = {}) {
     ? (mode === 'flat' ? [0.85, 1.2, 1.6] : [0.8, 1.15, 1.45])
     : [1];
   let best = null;
+  prog('Tracing contours');
   for (const epsScale of variants) {
     const shapes = buildShapes(epsScale);
     const svg = buildSvg(shapes, workW, workH, {
@@ -848,6 +852,7 @@ export function traceImage(rgbaIn, W, H, opts = {}) {
   // Artist stage: iterative refinement of the winning draft. Every
   // accepted edit strictly improves the rendered loss, so the result
   // can only get better (or stay equal) versus the draft.
+  prog('Artist refinement');
   let optStats = null;
   if (cfg.optimizeTimeMs > 0) {
     t = performance.now();

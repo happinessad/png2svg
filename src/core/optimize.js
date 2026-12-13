@@ -2340,13 +2340,13 @@ export function optimizeShapes({ shapes: shapesIn, rendered: renderedIn, origRgb
   while (!over()) {
     let accepted = 0;
     let geom = 0;
+    try { cfg.onProgress?.(`Artist refinement · pass ${cycle + 1}`); } catch { /* cosmetic */ }
     // Reallocation first: free shape budget from low-value texture
     // fragments, then spend it on high-error details (faces, gun parts).
     if (!over()) geom += economyPass();
     // Tile detail first (block-by-block local refinement), then global
-    // residual; micro features run ONCE, late in the cycle (below), so
-    // their dots cannot be painted over by skin blobs from these passes
-    // and their time slice cannot be truncated by passes ahead of them.
+    // residual; micro features run mid-cycle (below strand hunt) so
+    // their time slice cannot be truncated by passes ahead of them.
     if (!over()) geom += tileDetailPass();
     if (!over()) geom += residualPass();
     if (!over()) geom += stipplePass();
