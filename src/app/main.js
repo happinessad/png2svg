@@ -31,7 +31,7 @@ const els = {
   btnCutBg: $('btnCutBg'), btnRestoreColors: $('btnRestoreColors'),
   btnUndo: $('btnUndo'), btnRedo: $('btnRedo'),
   btnDelete: $('btnDelete'), btnDuplicate: $('btnDuplicate'), editColor: $('editColor'),
-  landError: $('landError'), traceOverlay: $('traceOverlay'),
+  landError: $('landError'), traceOverlay: $('traceOverlay'), traceHint: $('traceHint'),
 };
 
 const state = {
@@ -41,6 +41,7 @@ const state = {
   preset: 'balanced', comparePos: 50,
   editMode: false, editSel: -1, editPaths: [], editDrag: null, editBlobUrl: null,
   hist: [], future: [], lastNudge: null, nudgeActive: false,
+  worker: null, workerBusy: false, workerReject: null,
 };
 
 function log(msg, cls = '') {
@@ -568,6 +569,50 @@ function updateStatsUI(result, wallMs) {
   setStatus(`Done — ${fmtBytes(s.svgBytes)}, similarity ${s.close20.toFixed(1)}%`);
 }
 
+let workerSeq = 0;
+function resetWorker() {
+  if (state.worker) {
+    try { state.worker.terminate(); } catch { /* ignore */ }
+    state.worker = null;
+  }
+  if (state.workerReject) {
+    const r = state.workerReject;
+    state.workerReject = null;
+    r(new Error('superseded'));
+  }
+  state.workerBusy = false;
+}
+
+function traceViaWorker(rgba, w, h, opts) {
+  if (state.workerBusy) resetWorker();
+  if (!state.worker) {
+    state.worker = new Worker(new URL('./worker.js?v=7', import.meta.url), { type: 'module' });
+  }
+  const worker = state.worker;
+  const seq = ++workerSeq;
+  state.workerBusy = true;
+  return new Promise((resolve, reject) => {
+    const cleanup = () => {
+      worker.removeEventListener('message', onMsg);
+      worker.removeEventListener('error', onErr);
+      if (state.workerReject === wrappedReject) state.workerReject = null;
+      state.workerBusy = false;
+    };
+    const onMsg = (e) => { if (seq !== workerSeq) return; cleanup(); resolve(e.data); };
+    const onErr = (err) => {
+      if (seq !== workerSeq) return;
+      cleanup();
+      reject(err.error || new Error('worker error'));
+    };
+    const wrappedReject = (e) => { cleanup(); reject(e); };
+    state.workerReject = wrappedReject;
+    worker.addEventListener('message', onMsg);
+    worker.addEventListener('error', onErr);
+    const buf = rgba.buffer.slice(rgba.byteOffset, rgba.byteOffset + rgba.byteLength);
+    worker.postMessage({ rgba: buf, w, h, opts }, [buf]);
+  });
+}
+
 async function convert() {
   if (!state.rgba) return;
   const opts = readOptions();
@@ -578,16 +623,40 @@ async function convert() {
   // Let the UI paint before the synchronous trace blocks.
   await new Promise(r => setTimeout(r, 30));
   const t0 = performance.now();
+  const timer = setInterval(() => {
+    const s = Math.round((performance.now() - t0) / 1000);
+    if (els.traceHint) els.traceHint.textContent = `running for ${s}s — large images can take a bit`;
+  }, 250);
   let result;
+  let aborted = false;
   try {
-    result = traceImage(state.rgba, state.w, state.h, opts);
+    try {
+      const data = await traceViaWorker(state.rgba, state.w, state.h, opts);
+      if (!data.ok) throw new Error(data.error || 'worker trace failed');
+      result = {
+        svg: data.svg, stats: data.stats, palette: data.palette, shapes: data.shapes,
+        width: data.width, height: data.height,
+        rendered: new Uint8ClampedArray(data.rendered),
+        workRgba: new Uint8ClampedArray(data.workRgba),
+      };
+    } catch (werr) {
+      if (werr.message === 'superseded') {
+        aborted = true;
+      } else {
+        log(`Worker unavailable (${werr.message}) — tracing inline.`, 'wn');
+        result = traceImage(state.rgba, state.w, state.h, opts);
+      }
+    }
   } catch (err) {
+    clearInterval(timer);
     els.traceOverlay.hidden = true;
     log(`Trace failed: ${err.message}`, 'wn');
     setStatus('Failed — see log');
     els.btnConvert.disabled = false;
     return;
   }
+  clearInterval(timer);
+  if (aborted) return; // a newer convert() owns the UI now
   const wall = Math.round(performance.now() - t0);
   state.result = result;
   state.editSel = -1;
