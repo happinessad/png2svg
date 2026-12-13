@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>png2svg — Smart Raster to SVG Vectorizer</title>
 <!-- Bump ?v= whenever styles.css/main.js change: GitHub Pages caches assets -->
-<link rel="stylesheet" href="src/app/styles.css?v=3">
+<link rel="stylesheet" href="src/app/styles.css?v=4">
 </head>
 <body>
   <!-- Landing: start by giving us an image. Nothing else to learn. -->
@@ -165,6 +165,8 @@
         </div>
         <div id="traceOverlay" hidden><div class="spin"></div><div class="trace-txt">Tracing…<br><span class="hint">large images can take a minute on a phone</span></div></div>
         <div class="zbar">
+          <button class="btn btn-sm" id="btnUndo" title="Undo (Ctrl+Z)" disabled>↩</button>
+          <button class="btn btn-sm" id="btnRedo" title="Redo (Ctrl+Shift+Z)" disabled>↪</button>
           <button class="btn btn-sm" id="btnEdit" aria-pressed="false" title="Move shapes by dragging them">✥ Edit shapes</button>
           <button class="btn btn-sm" id="btnZoomOut" title="Zoom out">−</button>
           <span class="zread" id="zoomReadout">fit</span>
@@ -201,6 +203,6 @@
       </details>
     </aside>
   </div>
-<script type="module" src="src/app/main.js?v=3"></script>
+<script type="module" src="src/app/main.js?v=4"></script>
 </body>
 </html>

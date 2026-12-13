@@ -29,6 +29,7 @@ const els = {
   wireCanvas: $('wireCanvas'), editCanvas: $('editCanvas'), btnEdit: $('btnEdit'),
   btnPng: $('btnPng'), btnFlatten: $('btnFlatten'), btnBW: $('btnBW'),
   btnCutBg: $('btnCutBg'), btnRestoreColors: $('btnRestoreColors'),
+  btnUndo: $('btnUndo'), btnRedo: $('btnRedo'),
   landError: $('landError'), traceOverlay: $('traceOverlay'),
 };
 
@@ -38,6 +39,7 @@ const state = {
   view: 'result', zoom: 1, panX: 0, panY: 0,
   preset: 'balanced', comparePos: 50,
   editMode: false, editSel: -1, editPaths: [], editDrag: null, editBlobUrl: null,
+  hist: [], future: [],
 };
 
 function log(msg, cls = '') {
@@ -212,7 +214,7 @@ function scheduleEditRefresh() {
   });
 }
 
-function finalizeEdit(d) {
+function refreshResultFromShapes(label) {
   const res = state.result;
   if (!res) return;
   const svg = buildSvg(res.shapes, res.width, res.height, { width: state.w, height: state.h, decimals: res.stats.decimals ?? 1 });
@@ -229,8 +231,43 @@ function finalizeEdit(d) {
   els.compareImg.src = state.blobUrl;
   drawErrorMap();
   updateStatsUI(res, null);
-  buildEditPaths();
-  log(`Moved shape #${d.idx + 1} by (${Math.round(d.dx)}, ${Math.round(d.dy)}) px — similarity ${m.close20.toFixed(1)}%`, 'ac');
+  if (state.editMode) buildEditPaths();
+  if (label) log(`${label} — similarity ${m.close20.toFixed(1)}%`, 'ac');
+}
+
+function updateUndoButtons() {
+  els.btnUndo.disabled = !state.hist.length;
+  els.btnRedo.disabled = !state.future.length;
+}
+
+function finalizeEdit(d) {
+  // Record the pre-drag shape for undo (single-shape history entries
+  // keep snapshots cheap even on posterize-sized shape lists).
+  state.hist.push({ idx: d.idx, shape: cloneShape(d.orig), label: `Move shape #${d.idx + 1}` });
+  if (state.hist.length > 50) state.hist.shift();
+  state.future = [];
+  updateUndoButtons();
+  refreshResultFromShapes(`Moved shape #${d.idx + 1} by (${Math.round(d.dx)}, ${Math.round(d.dy)}) px`);
+}
+
+function undoShape() {
+  const h = state.hist.pop();
+  if (!h || !state.result) return;
+  state.future.push({ idx: h.idx, shape: cloneShape(state.result.shapes[h.idx]), label: h.label });
+  state.result.shapes[h.idx] = cloneShape(h.shape);
+  state.editSel = h.idx;
+  updateUndoButtons();
+  refreshResultFromShapes(`Undo: ${h.label}`);
+}
+
+function redoShape() {
+  const f = state.future.pop();
+  if (!f || !state.result) return;
+  state.hist.push({ idx: f.idx, shape: cloneShape(state.result.shapes[f.idx]), label: f.label });
+  state.result.shapes[f.idx] = cloneShape(f.shape);
+  state.editSel = f.idx;
+  updateUndoButtons();
+  refreshResultFromShapes(`Redo: ${f.label}`);
 }
 
 // --- Views / zoom / compare -------------------------------------------------
@@ -362,6 +399,16 @@ els.stage.addEventListener('pointerup', () => {
   if (d && d.moved) finalizeEdit(d);
   else drawEditOverlay();
 });
+els.btnUndo.onclick = undoShape;
+els.btnRedo.onclick = redoShape;
+window.addEventListener('keydown', (e) => {
+  const tag = e.target?.tagName;
+  if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || e.target?.isContentEditable) return;
+  if (!(e.ctrlKey || e.metaKey)) return;
+  const k = e.key.toLowerCase();
+  if (k === 'z' && !e.shiftKey) { e.preventDefault(); undoShape(); }
+  else if ((k === 'z' && e.shiftKey) || k === 'y') { e.preventDefault(); redoShape(); }
+});
 els.btnEdit.onclick = () => {
   state.editMode = !state.editMode;
   els.btnEdit.setAttribute('aria-pressed', String(state.editMode));
@@ -454,6 +501,9 @@ async function convert() {
   const wall = Math.round(performance.now() - t0);
   state.result = result;
   state.editSel = -1;
+  state.hist = [];
+  state.future = [];
+  updateUndoButtons();
   if (state.editMode) buildEditPaths();
 
   if (state.blobUrl) URL.revokeObjectURL(state.blobUrl);
