@@ -650,10 +650,11 @@ els.presetGrid.addEventListener('click', (e) => {
   if (!btn) return;
   els.presetGrid.querySelectorAll('.preset').forEach(b => b.classList.toggle('active', b === btn));
   state.preset = btn.dataset.preset;
-  const p = PRESETS[state.preset];
+  if (els.optPosterize) els.optPosterize.checked = state.preset === 'posterize';
+  const p = PRESETS[state.preset] || PRESETS.balanced;
   const eps = (state.lastMode && state.lastMode !== 'flat' && p.simplifyEpsPhoto) ? p.simplifyEpsPhoto : p.simplifyEps;
-  const timeMap = { compact: '1000', balanced: '4000', fidelity: '10000', exact: '20000' };
-  if (els.optTime) els.optTime.value = timeMap[state.preset] || '3000';
+  const timeMap = { compact: '1000', balanced: '4000', fidelity: '10000', exact: '20000', posterize: '4000' };
+  if (els.optTime) els.optTime.value = timeMap[state.preset] || '4000';
   els.optSimplify.value = String(eps);
   els.valSimplify.textContent = String(eps);
   log(`Preset: ${state.preset}`);
