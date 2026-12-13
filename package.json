@@ -2,6 +2,14 @@
   "name": "@happinessad/png2svg",
   "version": "2.0.0",
   "description": "Smart raster-to-SVG vectorizer with clean text/flat-art tracing, deterministic optimization, CLI and browser UI",
+  "homepage": "https://happinessad.github.io/png2svg/",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/happinessad/png2svg.git"
+  },
+  "bugs": {
+    "url": "https://github.com/happinessad/png2svg/issues"
+  },
   "type": "module",
   "license": "MIT",
   "publishConfig": {
