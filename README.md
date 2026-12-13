@@ -12,14 +12,10 @@ Zero dependencies — pure ES modules for Node ≥ 18 and modern browsers.
 
 ## Examples
 
-Originals (left) and traced results (right), rendered externally:
+Each row: the original, then the balanced, fidelity and posterize
+traces with SVG size and similarity (rendered externally):
 
-![Examples: cartoon, pop-art poster, photo portrait and game key art — originals beside traced results](docs/images/examples.png)
-
-- **Mr Bean cartoon** — balanced preset, 171 KB SVG, 93.9% similar.
-- **Iron Man pop-art poster** — balanced preset, 130 KB, 95.5%.
-- **Photo portrait** — fidelity preset (shared boundaries), 533 KB, 93.3%.
-- **GTA VI key art** — fidelity preset, 801 KB, 90.7%.
+![Examples: cartoon, pop-art poster, photo portrait and game key art — original plus balanced, fidelity and posterize traces](docs/images/examples.png)
 
 Similarity = share of pixels within Δ20 of the source. Demo images
 belong to their respective owners and are shown only to illustrate
