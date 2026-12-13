@@ -1,9 +1,12 @@
 {
-  "name": "png2svg",
+  "name": "@happinessad/png2svg",
   "version": "2.0.0",
   "description": "Smart raster-to-SVG vectorizer with clean text/flat-art tracing, deterministic optimization, CLI and browser UI",
   "type": "module",
   "license": "MIT",
+  "publishConfig": {
+    "access": "public"
+  },
   "keywords": ["svg", "vectorizer", "image-to-svg", "png-to-svg", "jpg-to-svg", "raster-to-vector", "svg-converter", "converter", "cli", "vector-graphics"],
   "main": "src/core/trace.js",
   "bin": {
