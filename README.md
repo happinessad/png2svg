@@ -60,8 +60,10 @@ live similarity/size updates.
 ## CLI
 
 ```bash
-node src/cli/convert.js input.png output.svg --preset balanced
-node src/cli/convert.js photo.ppm out.svg --preset fidelity --json
+npx @happinessad/png2svg input.png output.svg --preset balanced
+npm install -g @happinessad/png2svg   # provides the png2svg command
+png2svg photo.png out.svg --preset fidelity --json
+node src/cli/convert.js input.png output.svg --preset balanced   # from a checkout
 ```
 
 Inputs: PNG and PPM/PGM in the CLI decoder (the browser UI accepts
