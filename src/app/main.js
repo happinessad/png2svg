@@ -620,8 +620,10 @@ els.viewTabs.addEventListener('click', (e) => {
 });
 
 // --- Input sources ----------------------------------------------------------
-els.dropzone.addEventListener('click', () => els.fileInput.click());
-els.dropzone.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') els.fileInput.click(); });
+// The dropzone is a <label for="fileInput">: native label activation opens
+// the picker reliably on mobile (synthetic .click() on a hidden input does
+// not). Keyboard users get Enter/Space via the handler below.
+els.dropzone.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); els.fileInput.click(); } });
 els.fileInput.addEventListener('change', () => {
   if (els.fileInput.files[0]) loadFile(els.fileInput.files[0]);
 });
