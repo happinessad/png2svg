@@ -95,6 +95,10 @@ textarea#svgCode{flex:1;width:100%;min-height:110px;background:var(--bg);color:#
 .land-brand{display:flex;align-items:center;justify-content:center;gap:10px;font-weight:700;font-size:21px}
 .land-title{font-size:34px;margin:24px 0 8px;letter-spacing:-.02em;line-height:1.15}
 .land-sub{color:var(--mu);font-size:14px;line-height:1.6;margin:0 0 28px}
+.land-error{margin-top:14px;color:#f87171;font-size:13px;line-height:1.5}
+#traceOverlay{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;background:rgba(5,7,12,.72);z-index:15;text-align:center;font-size:15px;font-weight:600}
+.spin{width:38px;height:38px;border-radius:50%;border:3px solid var(--bd);border-top-color:var(--ac);animation:spin 0.9s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
 .land-drop{padding:48px 24px;border-radius:14px;font-size:15px;display:block;position:relative}
 .sr-input{position:absolute;width:1px;height:1px;opacity:0;overflow:hidden}
 .land-hint{display:block;margin-top:4px}
@@ -117,10 +121,17 @@ details.sec>summary:hover{color:var(--tx)}
 #btnEdit.active{background:rgba(56,189,248,.16);border-color:var(--ac);color:var(--ac)}
 @media (max-width:1100px){
   body{overflow:auto;height:auto}
-  .app{grid-template-columns:1fr;grid-template-rows:auto auto auto auto;height:auto}
-  header{position:sticky;top:0;z-index:30}
-  aside.left,aside.right{border:0;overflow:visible}
-  main{min-height:60vh}
+  .app{grid-template-columns:1fr;grid-template-rows:auto auto auto auto;height:auto;min-width:0}
+  header{position:sticky;top:0;z-index:30;order:1;flex-wrap:wrap;height:auto;padding:8px 10px;row-gap:6px}
+  .hdr-info{min-width:0;flex:1 1 auto}
+  header .row{flex-wrap:wrap}
+  header .btn{padding:5px 8px;font-size:11px}
+  .pill-info .val{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  main{order:2;min-height:60vh;min-width:0}
+  aside.left{order:3}
+  aside.right{order:4}
+  aside.left,aside.right{border:0;overflow:visible;min-width:0}
+  .tabs{overflow-x:auto}
   .stage{min-height:52vh}
   .frame{width:94vw;max-height:none}
 }

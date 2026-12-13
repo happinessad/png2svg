@@ -29,6 +29,7 @@ const els = {
   wireCanvas: $('wireCanvas'), editCanvas: $('editCanvas'), btnEdit: $('btnEdit'),
   btnPng: $('btnPng'), btnFlatten: $('btnFlatten'), btnBW: $('btnBW'),
   btnCutBg: $('btnCutBg'), btnRestoreColors: $('btnRestoreColors'),
+  landError: $('landError'), traceOverlay: $('traceOverlay'),
 };
 
 const state = {
@@ -107,6 +108,7 @@ function loadCanvas(canvas, name) {
   els.imgInfo.textContent = `${name} · ${w}×${h}`;
   els.landing.hidden = true;
   els.workspace.hidden = false;
+  els.landError.hidden = true;
   drawOriginal();
   resetZoom();
   setView(state.view);
@@ -434,6 +436,7 @@ async function convert() {
   const opts = readOptions();
   els.btnConvert.disabled = true;
   setStatus(`Tracing (${opts.preset})…`, true);
+  els.traceOverlay.hidden = false;
   log(`Trace started: preset=${opts.preset}, simplify=${opts.simplifyEps}px`, 'ac');
   // Let the UI paint before the synchronous trace blocks.
   await new Promise(r => setTimeout(r, 30));
@@ -442,6 +445,7 @@ async function convert() {
   try {
     result = traceImage(state.rgba, state.w, state.h, opts);
   } catch (err) {
+    els.traceOverlay.hidden = true;
     log(`Trace failed: ${err.message}`, 'wn');
     setStatus('Failed — see log');
     els.btnConvert.disabled = false;
@@ -466,6 +470,7 @@ async function convert() {
 
   const s = result.stats;
   state.lastMode = s.mode;
+  els.traceOverlay.hidden = true;
   updateStatsUI(result, wall);
   log(`Done in ${wall} ms: mode=${s.mode}, palette=${s.paletteSize}, regions=${s.regionCount}, paths=${s.shapeCount}, segments=${s.segmentCount}, PSNR=${s.psnr.toFixed(2)} dB, ${s.svgBytes} B`, 'ok');
   log(`Stages(ms): ${Object.entries(s.stageMs).map(([k, v]) => `${k}=${v}`).join(' ')}`, '');
@@ -648,16 +653,35 @@ window.addEventListener('paste', (e) => {
 async function loadFile(file) {
   if (!file) return;
   try {
-    const bmp = await createImageBitmap(file);
+    // Decode via <img> (universal incl. HEIC on iOS Safari, where
+    // createImageBitmap is unreliable) and downscale during the blit
+    // instead of materializing a full-resolution bitmap first.
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    await new Promise((resolve, reject) => {
+      img.onload = resolve;
+      img.onerror = () => reject(new Error('this browser could not decode the file (unsupported format?)'));
+      img.src = url;
+    });
+    const maxSide = 2400;
+    const s = Math.min(1, maxSide / Math.max(img.naturalWidth, img.naturalHeight));
     const c = document.createElement('canvas');
-    c.width = bmp.width; c.height = bmp.height;
-    c.getContext('2d').drawImage(bmp, 0, 0);
-    bmp.close?.();
+    c.width = Math.max(1, Math.round(img.naturalWidth * s));
+    c.height = Math.max(1, Math.round(img.naturalHeight * s));
+    c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+    URL.revokeObjectURL(url);
     document.querySelectorAll('.sample').forEach(b => b.classList.remove('active'));
+    els.landError.hidden = true;
     loadCanvas(c, file.name || 'pasted image');
     convert();
   } catch (err) {
-    log(`Could not load image: ${err.message}`, 'wn');
+    const msg = `Could not load "${file.name || 'image'}": ${err.message}`;
+    log(msg, 'wn');
+    els.landError.textContent = msg;
+    els.landError.hidden = false;
+    setStatus(msg);
+    const wrap = document.getElementById('logBoxWrap');
+    if (wrap) wrap.open = true;
   }
 }
 

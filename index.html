@@ -25,6 +25,7 @@
         <span class="hint land-hint">or tap to browse — PNG, JPG, WebP</span>
         <input type="file" id="fileInput" class="sr-input" accept="image/*">
       </label>
+      <div id="landError" class="land-error" hidden></div>
       <div class="land-samples">
         <span>Try a sample:</span>
         <button class="sample" data-sample="text">Text &amp; logo</button>
@@ -161,6 +162,7 @@
             </div>
           </div>
         </div>
+        <div id="traceOverlay" hidden><div class="spin"></div><div class="trace-txt">Tracing…<br><span class="hint">large images can take a minute on a phone</span></div></div>
         <div class="zbar">
           <button class="btn btn-sm" id="btnEdit" aria-pressed="false" title="Move shapes by dragging them">✥ Edit shapes</button>
           <button class="btn btn-sm" id="btnZoomOut" title="Zoom out">−</button>
