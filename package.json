@@ -1,0 +1,21 @@
+{
+  "name": "png2svg",
+  "version": "2.0.0",
+  "description": "Smart raster-to-SVG vectorizer with clean text/flat-art tracing, deterministic optimization, CLI and browser UI",
+  "type": "module",
+  "license": "MIT",
+  "main": "src/core/trace.js",
+  "bin": {
+    "png2svg": "src/cli/convert.js"
+  },
+  "scripts": {
+    "dev": "node server.js",
+    "start": "node server.js",
+    "test": "node --test tests/",
+    "bench": "node scripts/bench.mjs",
+    "convert": "node src/cli/convert.js"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}

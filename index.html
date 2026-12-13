@@ -1,0 +1,203 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>png2svg — Smart Raster to SVG Vectorizer</title>
+<link rel="stylesheet" href="src/app/styles.css">
+</head>
+<body>
+  <!-- Landing: start by giving us an image. Nothing else to learn. -->
+  <section id="landing">
+    <div class="land-inner">
+      <div class="land-brand">
+        <svg width="34" height="34" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <path d="M4 19C6 9 11 5 20 5" stroke="#38bdf8" stroke-width="2.4" stroke-linecap="round"/>
+          <path d="M4 19L12 12L20 19" stroke="#a78bfa" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+          <circle cx="4" cy="19" r="2.3" fill="#34d399"/><circle cx="20" cy="5" r="2.3" fill="#38bdf8"/><circle cx="12" cy="12" r="2.3" fill="#a78bfa"/>
+        </svg>
+        <span>png2svg</span><span class="badge">smart trace</span>
+      </div>
+      <h1 class="land-title">Turn any image into a clean SVG</h1>
+      <p class="land-sub">Logos, posters, screenshots, photos — traced locally in your browser.<br>Nothing is uploaded anywhere.</p>
+      <div class="drop land-drop" id="dropzone" tabindex="0">
+        <div class="land-drop-title">Drag &amp; drop an image here</div>
+        <div class="hint">or click to browse — PNG, JPG, WebP</div>
+        <input type="file" id="fileInput" accept="image/*" hidden>
+      </div>
+      <div class="land-samples">
+        <span>Try a sample:</span>
+        <button class="sample" data-sample="text">Text &amp; logo</button>
+        <button class="sample" data-sample="hud">Game HUD</button>
+        <button class="sample" data-sample="sunset">Sunset landscape</button>
+        <button class="sample" data-sample="stress">Stress test</button>
+      </div>
+      <div class="land-foot">100% local &nbsp;•&nbsp; paste with Ctrl+V &nbsp;•&nbsp; no sign-up</div>
+    </div>
+  </section>
+
+  <!-- Workspace: preset on the left, canvas in the middle, results on the right. -->
+  <div class="app" id="workspace" hidden>
+    <header>
+      <div class="brand">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <path d="M4 19C6 9 11 5 20 5" stroke="#38bdf8" stroke-width="2.4" stroke-linecap="round"/>
+          <path d="M4 19L12 12L20 19" stroke="#a78bfa" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+          <circle cx="4" cy="19" r="2.3" fill="#34d399"/><circle cx="20" cy="5" r="2.3" fill="#38bdf8"/><circle cx="12" cy="12" r="2.3" fill="#a78bfa"/>
+        </svg>
+        <span>png2svg</span><span class="badge">smart trace</span>
+      </div>
+      <div class="row">
+        <span class="pill-info hdr-info"><span>Image</span><span class="val" id="imgInfo">—</span></span>
+        <button class="btn" id="btnNew">New image</button>
+        <button class="btn" id="btnCopy" disabled>Copy SVG</button>
+        <button class="btn" id="btnPng" disabled>PNG</button>
+        <button class="btn btn-ok" id="btnDownload" disabled>Download .svg</button>
+      </div>
+    </header>
+
+    <aside class="left">
+      <section class="sec">
+        <h2>1. Preset</h2>
+        <div class="preset-grid" id="presetGrid">
+          <button class="preset active" data-preset="balanced"><strong>Balanced</strong><span>Clean + compact</span></button>
+          <button class="preset" data-preset="compact"><strong>Compact</strong><span>Smallest file</span></button>
+          <button class="preset" data-preset="fidelity"><strong>Fidelity</strong><span>More detail</span></button>
+          <button class="preset" data-preset="exact"><strong>Exact</strong><span>Maximum detail</span></button>
+        </div>
+        <button class="btn btn-p big" id="btnConvert">Vectorize</button>
+        <div class="quick-row">
+          <button class="btn btn-sm" id="btnFlatten" title="Flat colours: no gradients, few palette colours">Flatten</button>
+          <button class="btn btn-sm" id="btnBW" title="Convert to black &amp; white, then retrace">B &amp; W</button>
+          <button class="btn btn-sm" id="btnCutBg" title="Make the border colour transparent">Cut background</button>
+          <button class="btn btn-sm" id="btnRestoreColors" hidden>Original colors</button>
+        </div>
+        <p class="note">Tip: drop another image anywhere to retrace it. Paste works too (Ctrl+V).</p>
+      </section>
+
+      <details class="sec" id="advancedBox">
+        <summary>Advanced settings</summary>
+        <div class="ctrl">
+          <div class="ctrl-r"><span>Detail (simplification, px)</span><span class="val" id="valSimplify">0.9</span></div>
+          <input type="range" id="optSimplify" min="0.3" max="3" step="0.1" value="0.9">
+        </div>
+        <div class="ctrl">
+          <div class="ctrl-r"><span>Max colors</span><span class="val" id="valColors">auto</span></div>
+          <input type="range" id="optColors" min="2" max="128" step="2" value="24" disabled>
+          <label class="chk"><input type="checkbox" id="optColorsAuto" checked> Auto by preset</label>
+        </div>
+        <div class="ctrl">
+          <div class="ctrl-r"><span>Despeckle (min. component, px)</span><span class="val" id="valMinArea">auto</span></div>
+          <input type="range" id="optMinArea" min="1" max="200" step="1" value="16" disabled>
+          <label class="chk"><input type="checkbox" id="optMinAreaAuto" checked> Auto by scene</label>
+        </div>
+        <div class="ctrl-row">
+          <label>Max dimension
+            <select id="optMaxDim">
+              <option value="0">Original</option>
+              <option value="800">800 px</option>
+              <option value="1200">1200 px</option>
+              <option value="1600" selected>1600 px</option>
+              <option value="2400">2400 px</option>
+            </select>
+          </label>
+          <label>Background
+            <select id="optTransparent">
+              <option value="auto" selected>Auto (detect alpha)</option>
+              <option value="always">Transparent</option>
+              <option value="never">Opaque</option>
+            </select>
+          </label>
+        </div>
+        <label class="chk"><input type="checkbox" id="optGradients" checked> Gradient fills for photo areas</label>
+        <label class="chk"><input type="checkbox" id="optPosterize"> Dense posterize — 256 tones, max pixel fidelity (big files)</label>
+        <label class="chk"><input type="checkbox" id="optSubpixel" checked> Subpixel contours (photo)</label>
+        <div class="ctrl-row">
+          <label>Artist refinement time
+            <select id="optTime">
+              <option value="0">Off (draft only)</option>
+              <option value="1000">1 second</option>
+              <option value="4000" selected>4 seconds</option>
+              <option value="10000">10 seconds</option>
+              <option value="20000">20 seconds</option>
+            </select>
+          </label>
+          <label>Segmentation (photo)
+            <select id="optSegmentation">
+              <option value="auto" selected>Auto by scene</option>
+              <option value="felz">Graph (felz)</option>
+              <option value="palette">Palette</option>
+            </select>
+          </label>
+        </div>
+        <p class="note">How the trace stays clean: true solid colors are recovered first
+          (anti-aliasing blends are rejected), every pixel snaps to its nearest color,
+          speckles are absorbed into their neighbours, straight runs become single lines,
+          and sharp corners are never smoothed across. Several simplification levels are
+          rendered and scored — the best one wins. No randomness.</p>
+      </details>
+    </aside>
+
+    <main>
+      <div class="tabs" id="viewTabs">
+        <button class="tab active" data-view="result">Result</button>
+        <button class="tab" data-view="compare">Compare</button>
+        <button class="tab" data-view="original">Original</button>
+        <button class="tab" data-view="error">Error map</button>
+        <button class="tab" data-view="wireframe">Wireframe</button>
+      </div>
+      <div class="stage" id="stage">
+        <div class="stage-inner" id="stageInner">
+          <div class="frame" id="frame">
+            <img id="resultImg" alt="Vectorized result" hidden>
+            <canvas id="origCanvas" hidden></canvas>
+            <canvas id="errorCanvas" hidden></canvas>
+            <canvas id="wireCanvas" hidden></canvas>
+            <canvas id="editCanvas" hidden></canvas>
+            <div class="compare" id="compareBox" hidden>
+              <canvas id="compareOrig"></canvas>
+              <div class="compare-top" id="compareTop"><img id="compareImg" alt="Vectorized result (compare)"></div>
+              <div class="compare-divider" id="compareDivider"><span>◀ ▶</span></div>
+            </div>
+          </div>
+        </div>
+        <div class="zbar">
+          <button class="btn btn-sm" id="btnEdit" aria-pressed="false" title="Move shapes by dragging them">✥ Edit shapes</button>
+          <button class="btn btn-sm" id="btnZoomOut" title="Zoom out">−</button>
+          <span class="zread" id="zoomReadout">fit</span>
+          <button class="btn btn-sm" id="btnZoomIn" title="Zoom in">+</button>
+          <button class="btn btn-sm" id="btnZoomFit">Fit</button>
+          <button class="btn btn-sm" id="btnZoom100">1:1</button>
+        </div>
+      </div>
+      <input type="range" id="compareSlider" min="0" max="100" value="50" hidden>
+      <div class="sbar">
+        <span class="pill"><span class="dot" id="statusDot"></span><span id="statusLabel">Ready</span></span>
+        <span class="mono" id="timerLabel">—</span>
+      </div>
+    </main>
+
+    <aside class="right">
+      <section class="sec">
+        <h2>Result</h2>
+        <div class="stats">
+          <div class="scard"><div class="slbl">Similarity</div><div class="sval ok" id="statPsnr">—</div><div class="ssub" id="statMode">mode: —</div></div>
+          <div class="scard"><div class="slbl">SVG size</div><div class="sval ac" id="statBytes">—</div><div class="ssub" id="statSaved">vs input: —</div></div>
+          <div class="scard"><div class="slbl">Paths / segments</div><div class="sval" id="statShapes">—</div><div class="ssub" id="statSegs">—</div></div>
+          <div class="scard"><div class="slbl">Colors / regions</div><div class="sval" id="statColors">—</div><div class="ssub" id="statRegions">—</div></div>
+        </div>
+        <div class="swatches" id="swatches"></div>
+      </section>
+      <details class="sec" id="logBoxWrap">
+        <summary>Engine log</summary>
+        <div class="log" id="logBox"></div>
+      </details>
+      <details class="sec grow" id="codeBox">
+        <summary>SVG code</summary>
+        <textarea id="svgCode" readonly spellcheck="false" placeholder="Vectorize an image to see the SVG here…"></textarea>
+      </details>
+    </aside>
+  </div>
+<script type="module" src="src/app/main.js"></script>
+</body>
+</html>

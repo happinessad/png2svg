@@ -1,0 +1,674 @@
+// Browser UI wiring for png2svg. All tracing runs in the shared core
+// (src/core) — identical results to the CLI.
+import { traceImage, PRESETS } from '../core/trace.js';
+import { buildSvg } from '../core/svg.js';
+import { renderShapes, computeMetrics, shapePolygons } from '../core/raster.js';
+import { rgbToHex } from '../core/color.js';
+import { SAMPLES } from './samples.js';
+
+const $ = (id) => document.getElementById(id);
+const els = {
+  dropzone: $('dropzone'), fileInput: $('fileInput'), imgInfo: $('imgInfo'),
+  presetGrid: $('presetGrid'), optSimplify: $('optSimplify'), valSimplify: $('valSimplify'),
+  optColors: $('optColors'), valColors: $('valColors'), optColorsAuto: $('optColorsAuto'),
+  optMinArea: $('optMinArea'), valMinArea: $('valMinArea'), optMinAreaAuto: $('optMinAreaAuto'),
+  optMaxDim: $('optMaxDim'), optTransparent: $('optTransparent'), optGradients: $('optGradients'),
+  optPosterize: $('optPosterize'), optSubpixel: $('optSubpixel'),
+  optTime: $('optTime'), optSegmentation: $('optSegmentation'),
+  btnConvert: $('btnConvert'), btnCopy: $('btnCopy'), btnDownload: $('btnDownload'),
+  viewTabs: $('viewTabs'), stage: $('stage'), stageInner: $('stageInner'), frame: $('frame'),
+  resultImg: $('resultImg'), origCanvas: $('origCanvas'), errorCanvas: $('errorCanvas'),
+  compareBox: $('compareBox'), compareOrig: $('compareOrig'), compareImg: $('compareImg'),
+  compareTop: $('compareTop'), compareDivider: $('compareDivider'), compareSlider: $('compareSlider'),
+  zoomReadout: $('zoomReadout'), statusDot: $('statusDot'), statusLabel: $('statusLabel'),
+  timerLabel: $('timerLabel'), statPsnr: $('statPsnr'), statMode: $('statMode'),
+  statBytes: $('statBytes'), statSaved: $('statSaved'), statShapes: $('statShapes'),
+  statSegs: $('statSegs'), statColors: $('statColors'), statRegions: $('statRegions'),
+  swatches: $('swatches'), logBox: $('logBox'), svgCode: $('svgCode'),
+  landing: $('landing'), workspace: $('workspace'), btnNew: $('btnNew'),
+  wireCanvas: $('wireCanvas'), editCanvas: $('editCanvas'), btnEdit: $('btnEdit'),
+  btnPng: $('btnPng'), btnFlatten: $('btnFlatten'), btnBW: $('btnBW'),
+  btnCutBg: $('btnCutBg'), btnRestoreColors: $('btnRestoreColors'),
+};
+
+const state = {
+  rgba: null, rgbaOrig: null, transformed: false, w: 0, h: 0, name: '',
+  result: null, blobUrl: null,
+  view: 'result', zoom: 1, panX: 0, panY: 0,
+  preset: 'balanced', comparePos: 50,
+  editMode: false, editSel: -1, editPaths: [], editDrag: null, editBlobUrl: null,
+};
+
+function log(msg, cls = '') {
+  const div = document.createElement('div');
+  div.className = 'll ' + cls;
+  const t = new Date();
+  const stamp = [t.getHours(), t.getMinutes(), t.getSeconds()].map(v => String(v).padStart(2, '0')).join(':');
+  div.textContent = `[${stamp}] ${msg}`;
+  els.logBox.prepend(div);
+  while (els.logBox.children.length > 80) els.logBox.lastChild.remove();
+}
+
+function setStatus(text, running = false) {
+  els.statusLabel.textContent = text;
+  els.statusDot.className = 'dot' + (running ? ' run' : '');
+}
+
+function fmtBytes(n) {
+  if (n < 1024) return `${n} B`;
+  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
+  return `${(n / (1024 * 1024)).toFixed(2)} MB`;
+}
+
+function currentPreset() {
+  return els.presetGrid.querySelector('.preset.active')?.dataset.preset || 'balanced';
+}
+
+function readOptions() {
+  const preset = currentPreset();
+  const opts = { preset };
+  opts.simplifyEps = parseFloat(els.optSimplify.value);
+  if (!els.optColorsAuto.checked) opts.maxColors = parseInt(els.optColors.value, 10);
+  if (!els.optMinAreaAuto.checked) opts.minArea = parseInt(els.optMinArea.value, 10);
+  opts.maxDimension = parseInt(els.optMaxDim.value, 10);
+  opts.transparentBackground = els.optTransparent.value;
+  opts.gradients = els.optGradients.checked;
+  opts.optimizeTimeMs = parseInt(els.optTime.value, 10);
+  opts.segmentation = els.optSegmentation.value;
+  if (els.optSubpixel) opts.subpixel = els.optSubpixel.checked;
+  if (els.optPosterize?.checked) {
+    opts.posterize = true;
+    opts.segmentation = 'palette';
+    if (els.optColorsAuto.checked) opts.maxColors = 256;
+    if (els.optMinAreaAuto.checked) opts.minArea = 3;
+  }
+  return opts;
+}
+
+// --- Image loading ----------------------------------------------------------
+function loadCanvas(canvas, name) {
+  const maxSide = 2400;
+  let w = canvas.width, h = canvas.height;
+  let src = canvas;
+  if (Math.max(w, h) > maxSide) {
+    const s = maxSide / Math.max(w, h);
+    const small = document.createElement('canvas');
+    small.width = Math.round(w * s); small.height = Math.round(h * s);
+    small.getContext('2d').drawImage(canvas, 0, 0, small.width, small.height);
+    src = small; w = small.width; h = small.height;
+  }
+  const ctx = src.getContext('2d', { willReadFrequently: true });
+  const data = ctx.getImageData(0, 0, w, h).data;
+  state.rgba = new Uint8ClampedArray(data);
+  state.rgbaOrig = new Uint8ClampedArray(data);
+  state.transformed = false;
+  els.btnRestoreColors.hidden = true;
+  state.w = w; state.h = h; state.name = name;
+  els.imgInfo.textContent = `${name} · ${w}×${h}`;
+  els.landing.hidden = true;
+  els.workspace.hidden = false;
+  drawOriginal();
+  resetZoom();
+  setView(state.view);
+  log(`Loaded ${name} (${w}×${h})`, 'ac');
+}
+
+function drawOriginal() {
+  if (!state.result) return;
+  paintCanvas(els.origCanvas, state.result.workRgba, state.result.width, state.result.height);
+  paintCanvas(els.compareOrig, state.result.workRgba, state.result.width, state.result.height);
+}
+
+function paintCanvas(canvas, rgba, w, h) {
+  canvas.width = w; canvas.height = h;
+  const ctx = canvas.getContext('2d');
+  const img = ctx.createImageData(w, h);
+  img.data.set(rgba);
+  ctx.putImageData(img, 0, 0);
+}
+
+function drawErrorMap() {
+  const res = state.result;
+  if (!res) return;
+  const { width: W, height: H, rendered, workRgba } = res;
+  const canvas = els.errorCanvas;
+  canvas.width = W; canvas.height = H;
+  const ctx = canvas.getContext('2d');
+  const img = ctx.createImageData(W, H);
+  const d = img.data;
+  for (let i = 0; i < W * H; i++) {
+    const p = i * 4;
+    const oa = workRgba[p + 3] / 255, ra = rendered[p + 3] / 255;
+    const cr = workRgba[p] * oa + 255 * (1 - oa), cg = workRgba[p + 1] * oa + 255 * (1 - oa), cb = workRgba[p + 2] * oa + 255 * (1 - oa);
+    const rr = rendered[p] * ra + 255 * (1 - ra), rg = rendered[p + 1] * ra + 255 * (1 - ra), rb = rendered[p + 2] * ra + 255 * (1 - ra);
+    const e = (Math.abs(cr - rr) + Math.abs(cg - rg) + Math.abs(cb - rb)) / 3;
+    if (e < 4) { d[p] = 18; d[p + 1] = 22; d[p + 2] = 30; }
+    else { d[p] = Math.min(255, e * 4); d[p + 1] = Math.min(255, e * 1.6); d[p + 2] = 40; }
+    d[p + 3] = 255;
+  }
+  ctx.putImageData(img, 0, 0);
+}
+
+// --- Shape editing ----------------------------------------------------------
+function cloneShape(s) { return JSON.parse(JSON.stringify(s)); }
+
+function offsetShapeInPlace(shape, dx, dy) {
+  if (shape.prim) {
+    const p = shape.prim;
+    if (p.type === 'rect') { p.x += dx; p.y += dy; }
+    else { p.cx += dx; p.cy += dy; }
+  }
+  for (const c of shape.contours || []) {
+    for (const s of c) {
+      s.x0 += dx; s.y0 += dy; s.x += dx; s.y += dy;
+      if (s.cx1 !== undefined) { s.cx1 += dx; s.cy1 += dy; s.cx2 += dx; s.cy2 += dy; }
+    }
+  }
+}
+
+function buildEditPaths() {
+  state.editPaths = (state.result?.shapes || []).map(s => shapePath2D(s));
+  drawEditOverlay();
+}
+
+function drawEditOverlay() {
+  const c = els.editCanvas, res = state.result;
+  if (!c || !res) return;
+  c.width = res.width; c.height = res.height;
+  const ctx = c.getContext('2d');
+  ctx.clearRect(0, 0, c.width, c.height);
+  if (!state.editMode) return;
+  ctx.lineWidth = Math.max(1, res.width / 900);
+  state.editPaths.forEach((path, i) => {
+    const pth = (i === state.editSel && state.editDrag) ? shapePath2D(res.shapes[i]) : path;
+    ctx.strokeStyle = i === state.editSel ? 'rgba(250,204,21,0.95)' : 'rgba(56,189,248,0.28)';
+    ctx.stroke(pth);
+  });
+}
+
+function framePoint(e) {
+  const rect = els.frame.getBoundingClientRect();
+  const res = state.result;
+  return {
+    x: (e.clientX - rect.left) / rect.width * res.width,
+    y: (e.clientY - rect.top) / rect.height * res.height,
+  };
+}
+
+let editRaf = 0;
+function scheduleEditRefresh() {
+  if (editRaf) return;
+  editRaf = requestAnimationFrame(() => {
+    editRaf = 0;
+    const res = state.result;
+    if (!res) return;
+    const svg = buildSvg(res.shapes, res.width, res.height, { width: state.w, height: state.h, decimals: res.stats.decimals ?? 1 });
+    if (state.editBlobUrl) URL.revokeObjectURL(state.editBlobUrl);
+    state.editBlobUrl = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml' }));
+    els.resultImg.src = state.editBlobUrl;
+    els.compareImg.src = state.editBlobUrl;
+  });
+}
+
+function finalizeEdit(d) {
+  const res = state.result;
+  if (!res) return;
+  const svg = buildSvg(res.shapes, res.width, res.height, { width: state.w, height: state.h, decimals: res.stats.decimals ?? 1 });
+  res.svg = svg;
+  res.stats.svgBytes = svg.length;
+  const rendered = renderShapes(res.shapes, res.width, res.height);
+  res.rendered = rendered;
+  const m = computeMetrics(res.workRgba, rendered, res.width, res.height);
+  res.stats.psnr = m.psnr;
+  res.stats.close20 = m.close20;
+  if (state.blobUrl) URL.revokeObjectURL(state.blobUrl);
+  state.blobUrl = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml' }));
+  els.resultImg.src = state.blobUrl;
+  els.compareImg.src = state.blobUrl;
+  drawErrorMap();
+  updateStatsUI(res, null);
+  buildEditPaths();
+  log(`Moved shape #${d.idx + 1} by (${Math.round(d.dx)}, ${Math.round(d.dy)}) px — similarity ${m.close20.toFixed(1)}%`, 'ac');
+}
+
+// --- Views / zoom / compare -------------------------------------------------
+function shapePath2D(shape) {
+  const path = new Path2D();
+  for (const poly of shapePolygons(shape)) {
+    if (poly.length < 2) continue;
+    path.moveTo(poly[0].x, poly[0].y);
+    for (let i = 1; i < poly.length; i++) path.lineTo(poly[i].x, poly[i].y);
+    path.closePath();
+  }
+  return path;
+}
+
+function drawWireframe() {
+  const res = state.result;
+  if (!res) return;
+  const c = els.wireCanvas;
+  c.width = res.width; c.height = res.height;
+  const ctx = c.getContext('2d');
+  ctx.clearRect(0, 0, c.width, c.height);
+  ctx.fillStyle = '#0a0f1a';
+  ctx.fillRect(0, 0, c.width, c.height);
+  ctx.lineWidth = Math.max(1, res.width / 1100);
+  for (const shape of res.shapes) {
+    if (shape.prim && shape.prim.type === 'rect' && shape.prim.w >= res.width && shape.prim.h >= res.height) continue;
+    ctx.strokeStyle = shape.strokeWidth > 0 ? 'rgba(250,204,21,0.85)' : 'rgba(56,189,248,0.75)';
+    ctx.stroke(shapePath2D(shape));
+  }
+}
+function setView(view) {
+  state.view = view;
+  els.viewTabs.querySelectorAll('.tab').forEach(t => t.classList.toggle('active', t.dataset.view === view));
+  const hasResult = !!state.result;
+  els.resultImg.hidden = !(view === 'result' && hasResult);
+  els.origCanvas.hidden = !(view === 'original');
+  els.errorCanvas.hidden = !(view === 'error' && hasResult);
+  els.wireCanvas.hidden = !(view === 'wireframe' && hasResult);
+  els.editCanvas.hidden = !(state.editMode && view === 'result' && hasResult);
+  els.compareBox.hidden = view !== 'compare';
+  els.compareSlider.hidden = view !== 'compare';
+  if (view === 'original') drawOriginal();
+  if (view === 'error') drawErrorMap();
+  if (view === 'wireframe') drawWireframe();
+  if (state.editMode && view === 'result') drawEditOverlay();
+  applyFrameSize();
+}
+
+function applyFrameSize() {
+  const res = state.result;
+  const w = res ? res.width : state.w;
+  const h = res ? res.height : state.h;
+  if (!w || !h) return;
+  els.frame.style.aspectRatio = `${w} / ${h}`;
+  els.frame.style.width = '';
+  // Fit inside the stage while preserving aspect ratio.
+  requestAnimationFrame(() => {
+    const stage = els.stage.getBoundingClientRect();
+    const availW = Math.max(120, stage.width - 48);
+    const availH = Math.max(120, stage.height - 48);
+    const scale = Math.min(availW / w, availH / h, 1.6);
+    els.frame.style.width = `${Math.round(w * scale)}px`;
+  });
+}
+
+function applyZoom() {
+  els.stageInner.style.transform = `translate(${state.panX}px, ${state.panY}px) scale(${state.zoom})`;
+  els.zoomReadout.textContent = state.zoom === 1 ? 'fit' : `${Math.round(state.zoom * 100)}%`;
+}
+function resetZoom() { state.zoom = 1; state.panX = 0; state.panY = 0; applyZoom(); }
+
+function setCompare(pos) {
+  state.comparePos = Math.max(0, Math.min(100, pos));
+  els.compareSlider.value = String(Math.round(state.comparePos));
+  els.compareTop.style.clipPath = `inset(0 ${100 - state.comparePos}% 0 0)`;
+  els.compareDivider.style.left = `${state.comparePos}%`;
+}
+
+// Pan with drag when zoomed (pointer events on the stage).
+let panStart = null;
+els.stage.addEventListener('pointerdown', (e) => {
+  if (state.zoom <= 1 || state.editMode) return;
+  panStart = { x: e.clientX - state.panX, y: e.clientY - state.panY };
+  els.stage.classList.add('pan');
+  els.stage.setPointerCapture(e.pointerId);
+});
+els.stage.addEventListener('pointermove', (e) => {
+  if (!panStart) return;
+  state.panX = e.clientX - panStart.x;
+  state.panY = e.clientY - panStart.y;
+  applyZoom();
+});
+els.stage.addEventListener('pointerup', () => { panStart = null; els.stage.classList.remove('pan'); });
+els.stage.addEventListener('dblclick', resetZoom);
+
+// Shape dragging (edit mode): click a shape to select, drag to move it.
+els.stage.addEventListener('pointerdown', (e) => {
+  if (!state.editMode || !state.result) return;
+  const pt = framePoint(e);
+  const ctx = els.editCanvas.getContext('2d');
+  for (let i = state.editPaths.length - 1; i >= 0; i--) {
+    if (ctx.isPointInPath(state.editPaths[i], pt.x, pt.y, 'evenodd')) {
+      state.editSel = i;
+      state.editDrag = { idx: i, start: pt, orig: cloneShape(state.result.shapes[i]), dx: 0, dy: 0, moved: false };
+      els.stage.setPointerCapture(e.pointerId);
+      drawEditOverlay();
+      e.preventDefault();
+      break;
+    }
+  }
+});
+els.stage.addEventListener('pointermove', (e) => {
+  if (!state.editDrag) return;
+  const pt = framePoint(e);
+  const d = state.editDrag;
+  d.dx = pt.x - d.start.x;
+  d.dy = pt.y - d.start.y;
+  if (!d.moved && Math.hypot(d.dx, d.dy) < 1) return;
+  d.moved = true;
+  const fresh = cloneShape(d.orig);
+  offsetShapeInPlace(fresh, d.dx, d.dy);
+  state.result.shapes[d.idx] = fresh;
+  drawEditOverlay();
+  scheduleEditRefresh();
+});
+els.stage.addEventListener('pointerup', () => {
+  const d = state.editDrag;
+  state.editDrag = null;
+  if (d && d.moved) finalizeEdit(d);
+  else drawEditOverlay();
+});
+els.btnEdit.onclick = () => {
+  state.editMode = !state.editMode;
+  els.btnEdit.setAttribute('aria-pressed', String(state.editMode));
+  els.btnEdit.classList.toggle('active', state.editMode);
+  if (state.view !== 'result') setView('result');
+  els.editCanvas.hidden = !state.editMode;
+  if (state.editMode && state.result) buildEditPaths();
+  drawEditOverlay();
+  log(state.editMode ? 'Shape edit on: click a shape and drag to move it.' : 'Shape edit off.', 'ac');
+};
+
+$('btnZoomIn').onclick = () => { state.zoom = Math.min(8, state.zoom * 1.3); applyZoom(); };
+$('btnZoomOut').onclick = () => { state.zoom = Math.max(1, state.zoom / 1.3); if (state.zoom === 1) { state.panX = 0; state.panY = 0; } applyZoom(); };
+$('btnZoomFit').onclick = resetZoom;
+$('btnZoom100').onclick = () => {
+  const res = state.result;
+  const w = res ? res.width : state.w;
+  // 1:1 = one image pixel per screen pixel: scale relative to fit width.
+  const fitW = Math.max(1, els.frame.clientWidth);
+  state.zoom = Math.min(8, Math.max(1, w / fitW));
+  applyZoom();
+};
+
+els.compareBox.addEventListener('pointerdown', (e) => {
+  const move = (ev) => {
+    const rect = els.compareBox.getBoundingClientRect();
+    setCompare(((ev.clientX - rect.left) / rect.width) * 100);
+  };
+  move(e);
+  const up = () => { window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); };
+  window.addEventListener('pointermove', move);
+  window.addEventListener('pointerup', up);
+});
+els.compareSlider.addEventListener('input', () => setCompare(parseFloat(els.compareSlider.value)));
+
+// --- Convert ----------------------------------------------------------------
+function updateStatsUI(result, wallMs) {
+  const s = result.stats;
+  state.lastMode = s.mode;
+  els.statPsnr.textContent = `${s.close20.toFixed(1)}%`;
+  els.statMode.textContent = `PSNR ${s.psnr.toFixed(1)} dB · ${s.mode}${s.downscaled ? ' · downscaled' : ''}`;
+  els.statBytes.textContent = fmtBytes(s.svgBytes);
+  els.statSaved.textContent = `input: ${fmtBytes(state.w * state.h * 4)} (raw)`;
+  els.statShapes.textContent = `${s.shapeCount}`;
+  els.statSegs.textContent = `${s.segmentCount} segments · ${s.primitiveCount} primitives`;
+  els.statColors.textContent = `${s.paletteSize}`;
+  els.statRegions.textContent = `${s.regionCount} regions · eps×${s.epsScale}`;
+  if (wallMs != null) els.timerLabel.textContent = `${wallMs} ms`;
+  els.swatches.innerHTML = '';
+  result.palette.slice(0, 24).forEach(c => {
+    const sp = document.createElement('span');
+    sp.style.background = rgbToHex(c);
+    sp.title = rgbToHex(c);
+    els.swatches.appendChild(sp);
+  });
+  if (result.palette.length > 24) {
+    const more = document.createElement('span');
+    more.className = 'more';
+    more.textContent = `+${result.palette.length - 24}`;
+    els.swatches.appendChild(more);
+  }
+  els.svgCode.value = result.svg;
+  els.btnCopy.disabled = false;
+  els.btnDownload.disabled = false;
+  els.btnPng.disabled = false;
+  els.btnConvert.disabled = false;
+  setStatus(`Done — ${fmtBytes(s.svgBytes)}, similarity ${s.close20.toFixed(1)}%`);
+}
+
+async function convert() {
+  if (!state.rgba) return;
+  const opts = readOptions();
+  els.btnConvert.disabled = true;
+  setStatus(`Tracing (${opts.preset})…`, true);
+  log(`Trace started: preset=${opts.preset}, simplify=${opts.simplifyEps}px`, 'ac');
+  // Let the UI paint before the synchronous trace blocks.
+  await new Promise(r => setTimeout(r, 30));
+  const t0 = performance.now();
+  let result;
+  try {
+    result = traceImage(state.rgba, state.w, state.h, opts);
+  } catch (err) {
+    log(`Trace failed: ${err.message}`, 'wn');
+    setStatus('Failed — see log');
+    els.btnConvert.disabled = false;
+    return;
+  }
+  const wall = Math.round(performance.now() - t0);
+  state.result = result;
+  state.editSel = -1;
+  if (state.editMode) buildEditPaths();
+
+  if (state.blobUrl) URL.revokeObjectURL(state.blobUrl);
+  const blob = new Blob([result.svg], { type: 'image/svg+xml' });
+  state.blobUrl = URL.createObjectURL(blob);
+  els.resultImg.src = state.blobUrl;
+  els.compareImg.src = state.blobUrl;
+
+  drawOriginal();
+  drawErrorMap();
+  setCompare(state.comparePos);
+  setView(state.view === 'original' ? 'result' : state.view);
+  applyFrameSize();
+
+  const s = result.stats;
+  state.lastMode = s.mode;
+  updateStatsUI(result, wall);
+  log(`Done in ${wall} ms: mode=${s.mode}, palette=${s.paletteSize}, regions=${s.regionCount}, paths=${s.shapeCount}, segments=${s.segmentCount}, PSNR=${s.psnr.toFixed(2)} dB, ${s.svgBytes} B`, 'ok');
+  log(`Stages(ms): ${Object.entries(s.stageMs).map(([k, v]) => `${k}=${v}`).join(' ')}`, '');
+  if (s.optimize) {
+    const o = s.optimize;
+    log(`Artist: ${o.accepted} accepted edits (refit ${o.colorRefits}, simplify ${o.simplified}, prune ${o.pruned}, merge ${o.merged}, inject ${o.injected}, coord ${o.coordMoves}, gradient ${o.gradientMoves}, z-order ${o.zSwaps}) in ${o.timeMs} ms — loss ${o.initialLoss.toLocaleString()} → ${o.finalLoss.toLocaleString()}`, 'ok');
+  }
+}
+
+els.btnConvert.onclick = convert;
+els.btnNew.onclick = () => {
+  els.landing.hidden = false;
+  els.workspace.hidden = true;
+};
+els.btnDownload.onclick = () => {
+  if (!state.result) return;
+  const a = document.createElement('a');
+  a.href = state.blobUrl;
+  const base = (state.name || 'image').replace(/\.[^.]+$/, '');
+  a.download = `${base || 'image'}.svg`;
+  a.click();
+};
+els.btnCopy.onclick = async () => {
+  if (!state.result) return;
+  try {
+    await navigator.clipboard.writeText(state.result.svg);
+    log('SVG copied to clipboard', 'ok');
+  } catch {
+    els.svgCode.select();
+    document.execCommand('copy');
+    log('SVG copied to clipboard', 'ok');
+  }
+};
+
+// --- Quick actions ------------------------------------------------------------
+function markTransformed() {
+  state.transformed = true;
+  els.btnRestoreColors.hidden = false;
+}
+els.btnFlatten.onclick = () => {
+  els.optGradients.checked = false;
+  els.optPosterize.checked = false;
+  els.optColorsAuto.checked = false;
+  els.optColors.disabled = false;
+  els.optColors.value = '8';
+  els.valColors.textContent = '8';
+  log('Flatten: gradients off, palette capped at 8 colours.', 'ac');
+  convert();
+};
+els.btnBW.onclick = () => {
+  const src = state.rgbaOrig || state.rgba;
+  if (!src) return;
+  const out = new Uint8ClampedArray(src);
+  for (let i = 0; i < out.length; i += 4) {
+    const lum = Math.round(0.299 * src[i] + 0.587 * src[i + 1] + 0.114 * src[i + 2]);
+    out[i] = lum; out[i + 1] = lum; out[i + 2] = lum;
+  }
+  state.rgba = out;
+  markTransformed();
+  log('Converted to grayscale, retracing…', 'ac');
+  convert();
+};
+els.btnCutBg.onclick = () => {
+  const src = state.rgbaOrig || state.rgba;
+  if (!src) return;
+  const out = new Uint8ClampedArray(src);
+  const { w, h } = state;
+  const counts = new Map();
+  const borderIdx = [];
+  for (let x = 0; x < w; x++) borderIdx.push(x, (h - 1) * w + x);
+  for (let y = 0; y < h; y++) borderIdx.push(y * w, y * w + w - 1);
+  for (const i of borderIdx) {
+    const p = i * 4;
+    if (src[p + 3] < 128) continue;
+    const k = `${src[p] >> 4},${src[p + 1] >> 4},${src[p + 2] >> 4}`;
+    const e = counts.get(k) || [0, 0, 0, 0];
+    e[0] += src[p]; e[1] += src[p + 1]; e[2] += src[p + 2]; e[3]++;
+    counts.set(k, e);
+  }
+  let best = null;
+  for (const e of counts.values()) if (!best || e[3] > best[3]) best = e;
+  if (!best) return;
+  const br = best[0] / best[3], bgc = best[1] / best[3], bb = best[2] / best[3];
+  for (let i = 0; i < w * h; i++) {
+    const p = i * 4;
+    const dr = src[p] - br, dg = src[p + 1] - bgc, db = src[p + 2] - bb;
+    if (dr * dr + dg * dg + db * db < 900) out[p + 3] = 0;
+  }
+  state.rgba = out;
+  markTransformed();
+  els.optTransparent.value = 'always';
+  log('Border colour cut to transparency, retracing…', 'ac');
+  convert();
+};
+els.btnRestoreColors.onclick = () => {
+  if (state.rgbaOrig) state.rgba = new Uint8ClampedArray(state.rgbaOrig);
+  state.transformed = false;
+  els.btnRestoreColors.hidden = true;
+  els.optTransparent.value = 'auto';
+  els.optGradients.checked = true;
+  els.optColorsAuto.checked = true;
+  els.optColors.disabled = true;
+  els.valColors.textContent = 'auto';
+  log('Original colours restored, retracing…', 'ac');
+  convert();
+};
+els.btnPng.onclick = async () => {
+  if (!state.result || !state.blobUrl) return;
+  const img = new Image();
+  await new Promise((resolve, reject) => { img.onload = resolve; img.onerror = reject; img.src = state.blobUrl; });
+  const c = document.createElement('canvas');
+  c.width = state.w; c.height = state.h;
+  c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+  c.toBlob((blob) => {
+    if (!blob) return;
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `${(state.name || 'image').replace(/\.[^.]+$/, '') || 'image'}.png`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+  }, 'image/png');
+};
+
+// --- Controls ---------------------------------------------------------------
+els.presetGrid.addEventListener('click', (e) => {
+  const btn = e.target.closest('.preset');
+  if (!btn) return;
+  els.presetGrid.querySelectorAll('.preset').forEach(b => b.classList.toggle('active', b === btn));
+  state.preset = btn.dataset.preset;
+  const p = PRESETS[state.preset];
+  const eps = (state.lastMode && state.lastMode !== 'flat' && p.simplifyEpsPhoto) ? p.simplifyEpsPhoto : p.simplifyEps;
+  const timeMap = { compact: '1000', balanced: '4000', fidelity: '10000', exact: '20000' };
+  if (els.optTime) els.optTime.value = timeMap[state.preset] || '3000';
+  els.optSimplify.value = String(eps);
+  els.valSimplify.textContent = String(eps);
+  log(`Preset: ${state.preset}`);
+});
+els.optSimplify.addEventListener('input', () => { els.valSimplify.textContent = els.optSimplify.value; });
+els.optColorsAuto.addEventListener('change', () => {
+  els.optColors.disabled = els.optColorsAuto.checked;
+  els.valColors.textContent = els.optColorsAuto.checked ? 'auto' : els.optColors.value;
+});
+els.optColors.addEventListener('input', () => { els.valColors.textContent = els.optColors.value; });
+els.optMinAreaAuto.addEventListener('change', () => {
+  els.optMinArea.disabled = els.optMinAreaAuto.checked;
+  els.valMinArea.textContent = els.optMinAreaAuto.checked ? 'auto' : els.optMinArea.value;
+});
+els.optMinArea.addEventListener('input', () => { els.valMinArea.textContent = els.optMinArea.value; });
+els.viewTabs.addEventListener('click', (e) => {
+  const tab = e.target.closest('.tab');
+  if (tab) setView(tab.dataset.view);
+});
+
+// --- Input sources ----------------------------------------------------------
+els.dropzone.addEventListener('click', () => els.fileInput.click());
+els.dropzone.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') els.fileInput.click(); });
+els.fileInput.addEventListener('change', () => {
+  if (els.fileInput.files[0]) loadFile(els.fileInput.files[0]);
+});
+['dragenter', 'dragover'].forEach(ev => els.dropzone.addEventListener(ev, (e) => { e.preventDefault(); els.dropzone.classList.add('drag'); }));
+['dragleave', 'drop'].forEach(ev => els.dropzone.addEventListener(ev, (e) => { e.preventDefault(); els.dropzone.classList.remove('drag'); }));
+els.dropzone.addEventListener('drop', (e) => {
+  const f = e.dataTransfer.files[0];
+  if (f) loadFile(f);
+});
+// Drop an image anywhere (landing or workspace), not just on the zone.
+window.addEventListener('dragover', (e) => e.preventDefault());
+window.addEventListener('drop', (e) => {
+  if (e.defaultPrevented) return; // dropzone handler already took it
+  const f = e.dataTransfer?.files?.[0];
+  if (f && f.type.startsWith('image/')) { e.preventDefault(); loadFile(f); }
+});
+window.addEventListener('paste', (e) => {
+  const item = [...(e.clipboardData?.items || [])].find(i => i.type.startsWith('image/'));
+  if (item) loadFile(item.getAsFile());
+});
+
+async function loadFile(file) {
+  if (!file) return;
+  try {
+    const bmp = await createImageBitmap(file);
+    const c = document.createElement('canvas');
+    c.width = bmp.width; c.height = bmp.height;
+    c.getContext('2d').drawImage(bmp, 0, 0);
+    bmp.close?.();
+    document.querySelectorAll('.sample').forEach(b => b.classList.remove('active'));
+    loadCanvas(c, file.name || 'pasted image');
+    convert();
+  } catch (err) {
+    log(`Could not load image: ${err.message}`, 'wn');
+  }
+}
+
+document.querySelectorAll('.sample').forEach(btn => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('.sample').forEach(b => b.classList.toggle('active', b === btn));
+    const canvas = SAMPLES[btn.dataset.sample]();
+    loadCanvas(canvas, `${btn.dataset.sample} sample`);
+    convert();
+  });
+});
+
+window.addEventListener('resize', applyFrameSize);
+
+// --- Init: landing first; workspace appears on first image load ------------
+log('png2svg ready. Drop an image, pick a sample, or paste (Ctrl+V).', 'ac');
