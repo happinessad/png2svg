@@ -6,6 +6,10 @@ Zero dependencies — pure ES modules for Node ≥ 18 and modern browsers.
 
 **▶ [Live web version](https://happinessad.github.io/png2svg/)** — no install, runs 100% locally in your browser.
 
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+[![Live demo](https://img.shields.io/badge/Live%20demo-happinessad.github.io%2Fpng2svg-blue)](https://happinessad.github.io/png2svg/)
+![GitHub stars](https://img.shields.io/github/stars/happinessad/png2svg)
+
 <p align="center">
   <img src="docs/images/hero-ironman.gif" alt="Iron Man poster: original raster, then its wireframe outlines, then the filled fidelity-preset vector trace" width="640">
 </p>

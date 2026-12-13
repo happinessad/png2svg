@@ -4,6 +4,7 @@
   "description": "Smart raster-to-SVG vectorizer with clean text/flat-art tracing, deterministic optimization, CLI and browser UI",
   "type": "module",
   "license": "MIT",
+  "keywords": ["svg", "vectorizer", "image-to-svg", "png-to-svg", "jpg-to-svg", "raster-to-vector", "svg-converter", "converter", "cli", "vector-graphics"],
   "main": "src/core/trace.js",
   "bin": {
     "png2svg": "src/cli/convert.js"
