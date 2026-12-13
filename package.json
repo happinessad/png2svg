@@ -7,6 +7,9 @@
   "publishConfig": {
     "access": "public"
   },
+  "files": [
+    "src"
+  ],
   "keywords": ["svg", "vectorizer", "image-to-svg", "png-to-svg", "jpg-to-svg", "raster-to-vector", "svg-converter", "converter", "cli", "vector-graphics"],
   "main": "src/core/trace.js",
   "bin": {
