@@ -1378,7 +1378,10 @@ export function optimizeShapes({ shapes: shapesIn, rendered: renderedIn, origRgb
         const prom = origLum[i] - ringMean;
         if (Math.sign(prom) !== Math.sign(e) || Math.abs(prom) < 22) continue;
         const ringStd = Math.sqrt(Math.max(0, ringSq / ringN - ringMean * ringMean));
-        if (ringStd > 20) continue;
+        // Dark stamps only: bright texture dots (polka fabric) sit in
+        // rings containing neighbouring dots (high variance) and are
+        // legitimate pattern, while dark strand fragments are not.
+        if (prom < 0 && ringStd > 20) continue;
         seeds.push({ i, x, y, e, ae });
       }
     }

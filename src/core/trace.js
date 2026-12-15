@@ -43,7 +43,7 @@ export const PRESETS = {
     maxColorsFlat: 48, maxColorsPhoto: 96, maxRegions: 1800,
     simplifyEps: 0.8, mergeDeltaE: 8, mergeDeltaEPhoto: 3, ragDeltaE: 3,
     minAreaScale: 0.6, gradients: true, decimals: 1,
-    penaltyPerByte: 20, maxDimension: 2000, optimizeMs: 12000, maxShapes: 2200, ragSolidMSE: 300, ragGradientMSE: 60, felzK: 90, splitMSE: 400, splitMinArea: 400, simplifyEpsPhoto: 0.8, sharedBoundary: true,
+    penaltyPerByte: 20, maxDimension: 2000, optimizeMs: 12000, maxShapes: 2200, ragSolidMSE: 80, ragGradientMSE: 18, felzK: 90, splitMSE: 400, splitMinArea: 400, simplifyEpsPhoto: 0.8, sharedBoundary: true,
   },
   exact: {
     maxColorsFlat: 64, maxColorsPhoto: 128, maxRegions: 1400,
