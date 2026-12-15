@@ -1005,7 +1005,6 @@ export function optimizeShapes({ shapes: shapesIn, rendered: renderedIn, origRgb
       const sp = seed * 4;
       const seedLab = [0, 0, 0];
       rgbToOklab(origRgba[sp], origRgba[sp + 1], origRgba[sp + 2], seedLab);
-      const seedColor = [origRgba[sp], origRgba[sp + 1], origRgba[sp + 2]];
       // Suppress re-seeding this patch's fringe: disk radius 3, but only
       // pixels of similar original color (a dark eye 2px from a bright
       // skin seed must not be suppressed).
@@ -1097,11 +1096,14 @@ export function optimizeShapes({ shapes: shapesIn, rendered: renderedIn, origRgb
         return gain;
       };
       let best = null;
-      // Two variants only: scan speed decides how many faint seeds we
+      // One variant only: scan speed decides how many faint seeds we
       // reach within the time slice (a dim eye ranks ~2000th by error).
+      // (A fixed 2.3x1.9 seed-color stamp variant was removed: on hair
+      // it stamps exact strand pixels as isolated dark dots along the
+      // strands — visible dirt chains at zoom, measured on the selfie
+      // corpus. Core-fitted ellipses + glintPass cover true features.)
       const variants = [
         { cx: eCx, cy: eCy, rx: Math.max(1.1, eBw / 2 + 0.3), ry: Math.max(1.1, eBh / 2 + 0.3), col: meanColor },
-        { cx: sx + 0.5, cy: sy + 0.5, rx: 2.3, ry: 1.9, col: seedColor },
       ];
       for (const v of variants) {
         // Micro-features only (eyes/sights/rivets): bigger ellipses read
@@ -1160,7 +1162,7 @@ export function optimizeShapes({ shapes: shapesIn, rendered: renderedIn, origRgb
             // (Rendered-based variance rejected eyes whose hairline in
             // the current render cuts through the ellipse.)
             if (ringOk) {
-              let varSum = 0, shareCount = 0;
+              let varSum = 0, shareCount = 0, tightCount = 0;
               const mr = rr / rn, mg = rg / rn, mb = rb / rn;
               const cxi = clamp(Math.round(best.cx - 0.5), 0, W - 1);
               const cyi = clamp(Math.round(best.cy - 0.5), 0, H - 1);
@@ -1173,7 +1175,9 @@ export function optimizeShapes({ shapes: shapesIn, rendered: renderedIn, origRgb
                   const p = (y * W + x) * 4;
                   varSum += (rendered[p] - mr) ** 2 + (rendered[p + 1] - mg) ** 2 + (rendered[p + 2] - mb) ** 2;
                   const dr = origRgba[p] - cr, dg = origRgba[p + 1] - cg, db = origRgba[p + 2] - cb;
-                  if (dr * dr + dg * dg + db * db <= 2025) shareCount++;
+                  const dd2 = dr * dr + dg * dg + db * db;
+                  if (dd2 <= 2025) shareCount++;
+                  if (dd2 <= 400) tightCount++;
                 }
               }
               insideRms = Math.sqrt(varSum / Math.max(1, rn));
@@ -1183,6 +1187,12 @@ export function optimizeShapes({ shapes: shapesIn, rendered: renderedIn, origRgb
               // read as dirt specks when stamped. (Eyes at a hairline
               // sit ~0.45-0.5; glintPass backstops true catchlights.)
               if (colLab[0] <= inLab[0] && insideFlat < 0.4) ringOk = false;
+              // Tight-flatness (share within dist<=20 of center color):
+              // strand stamps pass the loose dist-45 test (neighbouring
+              // strands are similar browns) yet read as isolated dots.
+              // Measured on the selfie corpus: pupil stamps score
+              // 0.64-0.82, hair-strand stamps 0.27-0.45.
+              if (colLab[0] <= inLab[0] && tightCount / Math.max(1, rn) < 0.5) ringOk = false;
               // Surround-variance gate: candidates sitting in textured
               // surrounds (hair strands) stamp as dirt dots; real
               // features (eyes, sights) sit on comparatively uniform
@@ -1382,6 +1392,25 @@ export function optimizeShapes({ shapes: shapesIn, rendered: renderedIn, origRgb
         // rings containing neighbouring dots (high variance) and are
         // legitimate pattern, while dark strand fragments are not.
         if (prom < 0 && ringStd > 20) continue;
+        if (prom < 0) {
+          // Tight interior: a real dark texture dot is uniform within
+          // its own radius; a strand fragment is not (light strands
+          // cross the disc) and stamping it reads as a dirt speck.
+          const sp = i * 4;
+          const cr0 = origRgba[sp], cg0 = origRgba[sp + 1], cb0 = origRgba[sp + 2];
+          let tn = 0, ts = 0;
+          for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) {
+            if (dx * dx + dy * dy > 6) continue;
+            const nx = x + dx, ny = y + dy;
+            if (nx < 0 || ny < 0 || nx >= W || ny >= H) continue;
+            const pp = (ny * W + nx) * 4;
+            if (origRgba[pp + 3] < 128) continue;
+            tn++;
+            const dr = origRgba[pp] - cr0, dg = origRgba[pp + 1] - cg0, db = origRgba[pp + 2] - cb0;
+            if (dr * dr + dg * dg + db * db <= 400) ts++;
+          }
+          if (tn && ts / tn < 0.5) continue;
+        }
         seeds.push({ i, x, y, e, ae });
       }
     }
