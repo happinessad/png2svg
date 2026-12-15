@@ -1178,6 +1178,32 @@ export function optimizeShapes({ shapes: shapesIn, rendered: renderedIn, origRgb
               }
               insideRms = Math.sqrt(varSum / Math.max(1, rn));
               insideFlat = shareCount / Math.max(1, rn);
+              // Dark candidates need a dominant-surround interior:
+              // strand fragments inside hair have low flat share and
+              // read as dirt specks when stamped. (Eyes at a hairline
+              // sit ~0.45-0.5; glintPass backstops true catchlights.)
+              if (colLab[0] <= inLab[0] && insideFlat < 0.4) ringOk = false;
+              // Surround-variance gate: candidates sitting in textured
+              // surrounds (hair strands) stamp as dirt dots; real
+              // features (eyes, sights) sit on comparatively uniform
+              // surroundings (skin, metal, sky).
+              if (ringOk) {
+                let rs = 0, rsq = 0, rn2 = 0;
+                for (let k = 0; k < 12; k++) {
+                  const ang = (k / 12) * Math.PI * 2;
+                  const nx = Math.round(best.cx + Math.cos(ang) * best.rx * 1.7);
+                  const ny = Math.round(best.cy + Math.sin(ang) * best.ry * 1.7);
+                  if (nx < 0 || ny < 0 || nx >= W || ny >= H) continue;
+                  const pp = (ny * W + nx) * 4;
+                  if (origRgba[pp + 3] < 128) continue;
+                  const lv = 0.299 * origRgba[pp] + 0.587 * origRgba[pp + 1] + 0.114 * origRgba[pp + 2];
+                  rs += lv; rsq += lv * lv; rn2++;
+                }
+                if (rn2 >= 6) {
+                  const rm2 = rs / rn2;
+                  if (Math.sqrt(Math.max(0, rsq / rn2 - rm2 * rm2)) > 26) ringOk = false;
+                }
+              }
               // No hard flatness gate: an eye at a hairline is genuinely
               // ~50/50 inside its ellipse, indistinguishable from edge
               // specks by this metric. Flatness only ORDERS trials
@@ -1336,15 +1362,23 @@ export function optimizeShapes({ shapes: shapesIn, rendered: renderedIn, origRgb
         }
         if (!isMax) continue;
         // Prominence in the ORIGINAL: dot centre vs ring at radius 3.
-        let ringSum = 0, ringN = 0;
+        // Ring must also be UNIFORM: a real texture dot sits on flat
+        // fabric/skin (low ring variance), while a hair strand's ring
+        // mixes light/dark neighbouring strands (high variance) — those
+        // are not dots, and stamping them reads as dirt specks in hair.
+        let ringSum = 0, ringSq = 0, ringN = 0;
         for (const [dx, dy] of [[3, 0], [-3, 0], [0, 3], [0, -3], [2, 2], [2, -2], [-2, 2], [-2, -2]]) {
           const nx = x + dx, ny = y + dy;
           if (nx < 0 || ny < 0 || nx >= W || ny >= H) continue;
-          ringSum += origLum[ny * W + nx]; ringN++;
+          const lv = origLum[ny * W + nx];
+          ringSum += lv; ringSq += lv * lv; ringN++;
         }
         if (!ringN) continue;
-        const prom = origLum[i] - ringSum / ringN;
+        const ringMean = ringSum / ringN;
+        const prom = origLum[i] - ringMean;
         if (Math.sign(prom) !== Math.sign(e) || Math.abs(prom) < 22) continue;
+        const ringStd = Math.sqrt(Math.max(0, ringSq / ringN - ringMean * ringMean));
+        if (ringStd > 20) continue;
         seeds.push({ i, x, y, e, ae });
       }
     }
@@ -1695,6 +1729,26 @@ export function optimizeShapes({ shapes: shapesIn, rendered: renderedIn, origRgb
       // hundreds of gap dots must not starve behind the blob cap.
       if (blob.length < 5) { if (triedTiny >= 400) continue; triedTiny++; }
       else { if (tried >= 70) continue; tried++; }
+      if (blob.length < 5) {
+        // Tiny patches in textured surrounds (hair strands) read as dirt
+        // dots: require a uniform original ring around the blob (true
+        // gap specks sit on uniform skin/wall and pass easily).
+        let bcx = 0, bcy = 0;
+        for (const px of blob) { bcx += px % W; bcy += (px / W) | 0; }
+        bcx = Math.round(bcx / blob.length); bcy = Math.round(bcy / blob.length);
+        let rSum = 0, rSq = 0, rN = 0;
+        for (const [dx, dy] of [[3, 0], [-3, 0], [0, 3], [0, -3], [3, 3], [-3, 3], [3, -3], [-3, -3]]) {
+          const nx = bcx + dx, ny = bcy + dy;
+          if (nx < 0 || ny < 0 || nx >= W || ny >= H) continue;
+          const pp = (ny * W + nx) * 4;
+          const lv = 0.299 * origRgba[pp] + 0.587 * origRgba[pp + 1] + 0.114 * origRgba[pp + 2];
+          rSum += lv; rSq += lv * lv; rN++;
+        }
+        if (rN) {
+          const rm = rSum / rN;
+          if (Math.sqrt(Math.max(0, rSq / rN - rm * rm)) > 20) continue;
+        }
+      }
       // Tiny patches must earn their path: a true gap speck (dark bg
       // on light orig) gains ~50k+ SSE, JPEG-noise specks ~5k. Require
       // a decisive gain so texture noise does not explode shape count.
@@ -1911,15 +1965,26 @@ export function optimizeShapes({ shapes: shapesIn, rendered: renderedIn, origRgb
       // Prominence in the ORIGINAL vs ring at radius 3-4, same polarity
       // as the luminance error: a true glint stands out from its own
       // surround; a boundary offset does not.
-      let ringSum = 0, ringN = 0;
+      let ringSum = 0, ringSq = 0, ringN = 0;
       for (const [dx, dy] of [[3, 0], [-3, 0], [0, 3], [0, -3], [4, 0], [-4, 0], [0, 4], [0, -4], [3, 3], [-3, 3], [3, -3], [-3, -3]]) {
         const nx = sx + dx, ny = sy + dy;
         if (nx < 0 || ny < 0 || nx >= W || ny >= H) continue;
-        ringSum += origLum[ny * W + nx]; ringN++;
+        const lv = origLum[ny * W + nx];
+        ringSum += lv; ringSq += lv * lv; ringN++;
       }
       if (!ringN) continue;
-      const prom = origLum[seed] - ringSum / ringN;
+      const ringMean = ringSum / ringN;
+      const prom = origLum[seed] - ringMean;
       if (Math.sign(prom) !== Math.sign(lumErr[seed]) || Math.abs(prom) < 30) continue;
+      // Dark stamps additionally need a uniform ring and strong
+      // prominence: dark strands in hair have mixed rings and read as
+      // dirt specks when stamped. (Bright catchlights are exempt —
+      // their ring legitimately mixes iris and sclera.)
+      if (prom < 0) {
+        if (prom > -55) continue;
+        const ringStd = Math.sqrt(Math.max(0, ringSq / ringN - ringMean * ringMean));
+        if (ringStd > 12) continue;
+      }
       tried++;
       // Two variants: core-mean ellipse, and a tight seed-colour ellipse.
       // On a light rendered iris (washed-out eye), a core-mean disc

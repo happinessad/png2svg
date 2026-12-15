@@ -140,7 +140,11 @@ export function resolveOptions(opts = {}) {
 function autoMinArea(N, mode, cfg) {
   const perMode = mode === 'flat' ? 0.000025 : mode === 'mixed' ? 0.00005 : 0.00009;
   const v = Math.round(N * perMode * cfg.minAreaScale);
-  return Math.min(240, Math.max(4, v));
+  // Photo floor: on small photos the proportional threshold drops to
+  // ~18px and hair/shading fragments survive as visible dot fields;
+  // a 40px floor absorbs them (larger canvases already exceed it).
+  const floor = mode === 'flat' ? 4 : 40;
+  return Math.min(240, Math.max(floor, v));
 }
 
 /** Majority label along the image border (the background color/region). */
