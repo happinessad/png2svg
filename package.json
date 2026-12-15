@@ -1,6 +1,6 @@
 {
   "name": "@happinessad/png2svg",
-  "version": "2.1.0",
+  "version": "2.1.1",
   "description": "Smart raster-to-SVG vectorizer with clean text/flat-art tracing, deterministic optimization, CLI and browser UI",
   "homepage": "https://happinessad.github.io/png2svg/",
   "repository": {

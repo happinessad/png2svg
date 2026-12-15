@@ -1,5 +1,20 @@
 # Changelog
 
+## 2.1.1
+
+- Fix: hair-strand dot chains — removed the fixed seed-color stamp
+  variant in featurePass that stamped isolated dark dots along hair
+  strands (eyes/catchlights still covered by core-fitted ellipses
+  and glintPass; selfie fidelity face similarity 94.6%)
+- Stamp gates: dark stipple/feature stamps now require a uniform
+  surround ring and a tight interior, so texture fragments in hair
+  no longer stamp as dirt specks (bright texture dots unaffected)
+- Photo minArea floor now scales with canvas size (cap 40px):
+  small photos lose hair dot-fields without flattening small scenes
+- Fidelity preset: RAG merge thresholds restored to 80/18 (the
+  looser values cost ~2pt of face similarity on portraits)
+- Benchmark table and examples grid refreshed
+
 ## 2.1.0
 
 - Web UI: tracing in a Web Worker with live stage progress
