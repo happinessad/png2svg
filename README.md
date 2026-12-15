@@ -95,36 +95,36 @@ everything Canvas does, including JPG/WebP). Key options:
 
 | Scene | Preset | Mode | PSNR dB | SVG bytes | Paths | Segments | Time ms |
 |---|---|---|---:|---:|---:|---:|---:|
-| text | compact | flat | 28.12 | 1022 | 3 | 218 | 1124 |
-| text | balanced | flat | 28.23 | 1058 | 3 | 222 | 1163 |
-| text | fidelity | flat | 27.90 | 1008 | 3 | 244 | 369 |
-| rotated-text | compact | flat | 27.46 | 1994 | 5 | 413 | 1014 |
-| rotated-text | balanced | flat | 27.50 | 1994 | 4 | 399 | 2055 |
-| rotated-text | fidelity | flat | 27.65 | 2012 | 4 | 404 | 1643 |
-| logo | compact | flat | 29.33 | 1331 | 10 | 189 | 877 |
-| logo | balanced | flat | 33.83 | 1485 | 10 | 226 | 1300 |
-| logo | fidelity | flat | 33.83 | 1485 | 10 | 226 | 1547 |
-| transparent-logo | compact | flat | 38.13 | 424 | 5 | 44 | 370 |
-| transparent-logo | balanced | flat | 38.13 | 424 | 5 | 44 | 152 |
-| transparent-logo | fidelity | flat | 38.13 | 424 | 5 | 44 | 190 |
-| sunset | compact | photo | 33.42 | 5941 | 82 | 304 | 2840 |
-| sunset | balanced | photo | 39.22 | 5830 | 75 | 391 | 3184 |
-| sunset | fidelity | photo | 49.78 | 6880 | 7 | 2408 | 2414 |
-| noisy-photo | compact | photo | 26.88 | 27611 | 102 | 2724 | 4300 |
-| noisy-photo | balanced | photo | 27.96 | 38515 | 151 | 3271 | 2988 |
-| noisy-photo | fidelity | photo | 28.81 | 96655 | 179 | 25309 | 4081 |
-| stress | compact | photo | 26.94 | 39673 | 329 | 3677 | 4618 |
-| stress | balanced | photo | 29.02 | 59448 | 612 | 5440 | 6161 |
-| stress | fidelity | photo | 31.55 | 104729 | 710 | 28131 | 13864 |
-| game | compact | photo | 27.52 | 38693 | 319 | 3532 | 3616 |
-| game | balanced | photo | 30.58 | 72005 | 729 | 6061 | 5273 |
-| game | fidelity | photo | 33.49 | 111204 | 778 | 24187 | 5793 |
-| user-game | compact | photo | 24.03 | 42892 | 365 | 4071 | 4175 |
-| user-game | balanced | photo | 25.51 | 102339 | 943 | 9910 | 6307 |
-| user-game | fidelity | photo | 28.58 | 205995 | 1754 | 44007 | 6193 |
-| large-text | compact | flat | 32.49 | 2112 | 4 | 523 | 1859 |
-| large-text | balanced | flat | 32.69 | 2280 | 4 | 524 | 1442 |
-| large-text | fidelity | flat | 32.41 | 2147 | 4 | 584 | 1721 |
+| text | compact | flat | 28.12 | 1022 | 3 | 218 | 801 |
+| text | balanced | flat | 28.23 | 1058 | 3 | 222 | 1015 |
+| text | fidelity | flat | 27.90 | 1008 | 3 | 244 | 378 |
+| rotated-text | compact | flat | 27.46 | 1911 | 3 | 411 | 858 |
+| rotated-text | balanced | flat | 27.50 | 1994 | 4 | 399 | 1035 |
+| rotated-text | fidelity | flat | 27.65 | 2012 | 4 | 404 | 703 |
+| logo | compact | flat | 29.33 | 1331 | 10 | 189 | 1131 |
+| logo | balanced | flat | 33.83 | 1485 | 10 | 226 | 1509 |
+| logo | fidelity | flat | 33.83 | 1485 | 10 | 226 | 1046 |
+| transparent-logo | compact | flat | 38.13 | 424 | 5 | 44 | 267 |
+| transparent-logo | balanced | flat | 38.13 | 424 | 5 | 44 | 60 |
+| transparent-logo | fidelity | flat | 38.13 | 424 | 5 | 44 | 92 |
+| sunset | compact | photo | 33.06 | 4964 | 57 | 143 | 2543 |
+| sunset | balanced | photo | 37.41 | 4417 | 59 | 127 | 2856 |
+| sunset | fidelity | photo | 49.78 | 6880 | 7 | 2408 | 2356 |
+| noisy-photo | compact | photo | 26.99 | 28344 | 106 | 2817 | 3634 |
+| noisy-photo | balanced | photo | 27.91 | 38865 | 154 | 3298 | 4265 |
+| noisy-photo | fidelity | photo | 28.77 | 96718 | 180 | 25379 | 6243 |
+| stress | compact | photo | 25.99 | 35359 | 279 | 3253 | 5890 |
+| stress | balanced | photo | 27.83 | 51637 | 472 | 4721 | 9297 |
+| stress | fidelity | photo | 30.37 | 88370 | 432 | 25692 | 10701 |
+| game | compact | photo | 27.20 | 36425 | 285 | 3342 | 4569 |
+| game | balanced | photo | 29.41 | 61650 | 562 | 5415 | 7466 |
+| game | fidelity | photo | 32.61 | 105925 | 714 | 23241 | 6780 |
+| user-game | compact | photo | 24.22 | 44733 | 377 | 4240 | 5342 |
+| user-game | balanced | photo | 25.79 | 90558 | 752 | 8563 | 5211 |
+| user-game | fidelity | photo | 28.25 | 178015 | 1348 | 39480 | 5286 |
+| large-text | compact | flat | 32.55 | 2154 | 4 | 517 | 1742 |
+| large-text | balanced | flat | 32.69 | 2280 | 4 | 524 | 1453 |
+| large-text | fidelity | flat | 32.41 | 2147 | 4 | 584 | 1289 |
 
 ## How it works
 
