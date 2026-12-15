@@ -142,8 +142,10 @@ function autoMinArea(N, mode, cfg) {
   const v = Math.round(N * perMode * cfg.minAreaScale);
   // Photo floor: on small photos the proportional threshold drops to
   // ~18px and hair/shading fragments survive as visible dot fields;
-  // a 40px floor absorbs them (larger canvases already exceed it).
-  const floor = mode === 'flat' ? 4 : 40;
+  // a size-scaled floor (capped at 40px) absorbs them without
+  // flattening small synthetic scenes (larger canvases already
+  // exceed it via the proportional term).
+  const floor = mode === 'flat' ? 4 : Math.min(40, Math.max(4, Math.round(N * 0.00018)));
   return Math.min(240, Math.max(floor, v));
 }
 
